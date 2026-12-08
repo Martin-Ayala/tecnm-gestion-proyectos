@@ -593,8 +593,9 @@ export default function Dashboard() {
                                         <div className="flex flex-col gap-2 w-full mt-auto border-t border-slate-100 pt-4">
                                             <div className="flex justify-between items-center w-full">
                                                 <button
-                                                    onClick={() => abrirModalAsesor(post.proyecto?.investigador)}
-                                                    className="flex items-center gap-2 text-left group hover:bg-slate-50 p-1.5 rounded-lg transition-colors -ml-1.5"
+                                                    onClick={() => post.proyecto?.investigador && abrirModalAsesor(post.proyecto.investigador)}
+                                                    disabled={!post.proyecto?.investigador}
+                                                    className="flex items-center gap-2 text-left group hover:bg-slate-50 p-1.5 rounded-lg transition-colors -ml-1.5 disabled:opacity-60 disabled:cursor-default"
                                                     title="Ver perfil del investigador"
                                                 >
                                                     {post.proyecto?.investigador?.avatar_url ? (
@@ -606,10 +607,14 @@ export default function Dashboard() {
                                                     )}
                                                     <div>
                                                         <p className="text-[10px] text-slate-400 font-bold uppercase tracking-wider leading-none mb-1">Asesor Técnico</p>
-                                                        <p className="text-xs font-bold text-slate-700 group-hover:text-blue-600 transition-colors uppercase leading-none">{post.proyecto?.investigador?.nombre_completo}</p>
+                                                        <p className="text-xs font-bold text-slate-700 group-hover:text-blue-600 transition-colors uppercase leading-none">{post.proyecto?.investigador?.nombre_completo || 'No disponible'}</p>
                                                     </div>
                                                 </button>
-                                                <Link to={`/proyecto/${post.proyecto?.id}`} className="text-xs font-semibold text-blue-600 hover:text-blue-800 transition-colors bg-blue-50 px-3 py-1.5 rounded-md flex-shrink-0">Ver Proyecto</Link>
+                                                {post.proyecto?.id ? (
+                                                    <Link to={`/proyecto/${post.proyecto.id}`} className="text-xs font-semibold text-blue-600 hover:text-blue-800 transition-colors bg-blue-50 px-3 py-1.5 rounded-md flex-shrink-0">Ver Proyecto</Link>
+                                                ) : (
+                                                    <span className="text-xs font-semibold text-slate-400 bg-slate-100 px-3 py-1.5 rounded-md flex-shrink-0">No disponible</span>
+                                                )}
                                             </div>
                                         </div>
                                     </div>

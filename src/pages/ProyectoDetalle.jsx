@@ -404,6 +404,14 @@ export default function ProyectoDetalle() {
     setIsResidenteModalOpen(true);
   };
 
+  const handleRegresar = () => {
+    if (window.history.state?.idx > 0) {
+      navigate(-1);
+    } else {
+      navigate(user ? '/dashboard' : '/');
+    }
+  };
+
   if (loading) return <div className="min-h-screen flex justify-center items-center">Cargando detalles...</div>;
   if (!proyecto) return <div className="min-h-screen flex justify-center items-center">Proyecto no encontrado.</div>;
 
@@ -420,7 +428,7 @@ export default function ProyectoDetalle() {
             <h1 className="text-xl md:text-2xl font-bold text-slate-900 leading-snug">{proyecto.titulo}</h1>
             <div className="flex items-center gap-3 flex-shrink-0">
               {user && <NotificacionesBell />}
-              <button onClick={() => navigate(-1)} className="bg-slate-800 hover:bg-slate-900 text-white px-4 py-2 rounded flex items-center gap-2 text-sm font-medium transition-colors">← Regresar</button>
+              <button onClick={handleRegresar} className="bg-slate-800 hover:bg-slate-900 text-white px-4 py-2 rounded flex items-center gap-2 text-sm font-medium transition-colors">← Regresar</button>
             </div>
           </div>
 

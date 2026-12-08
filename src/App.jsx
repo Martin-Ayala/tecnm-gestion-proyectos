@@ -1,5 +1,6 @@
 import { BrowserRouter, Routes, Route, Navigate } from 'react-router-dom';
-import { AuthProvider, useAuth } from './context/AuthContext';
+import { AuthProvider } from './context/AuthContext';
+import { ProtectedRoute } from './components/ProtectedRoute';
 import Dashboard from './pages/Dashboard';
 import Home from './pages/Home';
 import Login from './pages/Login';
@@ -9,22 +10,6 @@ import ActualizarPassword from './pages/ActualizarPassword';
 import Perfil from './pages/Perfil';
 import Directorio from './pages/Directorio';
 import Convocatorias from './pages/Convocatorias';
-
-const RutaProtegida = ({ children }) => {
-  const { user, loading } = useAuth();
-
-  if (loading) {
-    return (
-      <div className="min-h-screen bg-slate-50 flex items-center justify-center">
-        <p className="text-slate-500 font-medium">Verificando credenciales...</p>
-      </div>
-    );
-  }
-
-  if (!user) return <Navigate to="/" replace />;
-
-  return children;
-};
 
 export default function App() {
   return (
@@ -39,22 +24,24 @@ export default function App() {
           <Route path="/convocatorias" element={<Convocatorias />} />
 
           <Route path="/perfil" element={
-            <RutaProtegida>
+            <ProtectedRoute>
               <Perfil />
-            </RutaProtegida>
+            </ProtectedRoute>
           } />
 
           <Route path="/directorio" element={
-            <RutaProtegida>
+            <ProtectedRoute>
               <Directorio />
-            </RutaProtegida>
+            </ProtectedRoute>
           } />
 
           <Route path="/dashboard" element={
-            <RutaProtegida>
+            <ProtectedRoute>
               <Dashboard />
-            </RutaProtegida>
+            </ProtectedRoute>
           } />
+
+          <Route path="*" element={<Navigate to="/" replace />} />
         </Routes>
       </BrowserRouter>
     </AuthProvider>
