@@ -2,21 +2,39 @@ import { useEffect, useState } from 'react';
 import { Link, useParams, useNavigate } from 'react-router-dom';
 import { supabase } from '../lib/supabase';
 import { validarArchivoPDF } from '../lib/fileValidation';
+import { parsearObjetivos } from '../lib/objetivos';
 import { useAuth } from '../context/AuthContext';
 import { useToast } from '../context/ToastContext';
 import NotificacionesBell from "../components/NotificacionesBell";
 
-const InfoBox = ({ titulo, texto }) => (
-  <div className="bg-[#f0f7ff] border border-blue-200 rounded-md p-4 flex gap-3">
-    <svg className="w-6 h-6 text-blue-500 flex-shrink-0 mt-0.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-      <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M13 16h-1v-4h-1m1-4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z"></path>
-    </svg>
-    <p className="text-slate-700 text-sm leading-relaxed">
-      <span className="font-semibold text-blue-800">{titulo}: </span>
-      {texto || 'No especificado.'}
-    </p>
-  </div>
-);
+const InfoBox = ({ titulo, texto, esLista = false }) => {
+  const items = esLista ? parsearObjetivos(texto) : [];
+
+  return (
+    <div className="bg-[#f0f7ff] border border-blue-200 rounded-md p-4 flex gap-3">
+      <svg className="w-6 h-6 text-blue-500 flex-shrink-0 mt-0.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+        <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M13 16h-1v-4h-1m1-4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z"></path>
+      </svg>
+      <div className="text-slate-700 text-sm leading-relaxed flex-1">
+        {esLista && items.length > 0 ? (
+          <>
+            <span className="font-semibold text-blue-800 block mb-1.5">{titulo}:</span>
+            <ul className="list-disc pl-5 space-y-1.5">
+              {items.map((item, idx) => (
+                <li key={idx}>{item}</li>
+              ))}
+            </ul>
+          </>
+        ) : (
+          <p>
+            <span className="font-semibold text-blue-800">{titulo}: </span>
+            {texto || 'No especificado.'}
+          </p>
+        )}
+      </div>
+    </div>
+  );
+};
 
 const RenderizarEntregables = ({ lista, tituloLista, user, investigadorId, proyectoFinalizado, onCalificar, onEliminar }) => (
   <div className="mb-6">
@@ -525,7 +543,7 @@ export default function ProyectoDetalle() {
             <div className="border border-t-0 border-slate-200 rounded-b-lg p-6 space-y-4">
               <InfoBox titulo="Planteamiento del problema" texto={proyecto.planteamiento_problema || proyecto.descripcion} />
               <InfoBox titulo="Objetivo general" texto={proyecto.objetivo_general || proyecto.objetivo} />
-              <InfoBox titulo="Objetivos Específicos" texto={proyecto.objetivos_especificos || proyecto.pre_requisitos} />
+              <InfoBox titulo="Objetivos Específicos" texto={proyecto.objetivos_especificos || proyecto.pre_requisitos} esLista />
               <InfoBox titulo="Hipótesis" texto={proyecto.delimitacion || proyecto.requisitos} />
               
               {user && (

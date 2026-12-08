@@ -3,6 +3,7 @@ import { useAuth } from '../context/AuthContext';
 import { useToast } from '../context/ToastContext';
 import { supabase } from '../lib/supabase';
 import { validarArchivoPDF } from '../lib/fileValidation';
+import { parsearObjetivos, formatearObjetivosParaGuardar } from '../lib/objetivos';
 import { PieChart, Pie, Cell, BarChart, Bar, XAxis, YAxis, Tooltip, Legend, ResponsiveContainer, CartesianGrid } from 'recharts';
 import { Link } from 'react-router-dom';
 import NotificacionesBell from "../components/NotificacionesBell";
@@ -46,7 +47,7 @@ export default function Dashboard() {
     const [nuevoTitulo, setNuevoTitulo] = useState('');
     const [nuevoPlanteamiento, setNuevoPlanteamiento] = useState('');
     const [nuevoObjetivoGeneral, setNuevoObjetivoGeneral] = useState('');
-    const [nuevoObjetivosEspecificos, setNuevoObjetivosEspecificos] = useState('');
+    const [nuevoObjetivosEspecificos, setNuevoObjetivosEspecificos] = useState(['']);
     const [nuevaDelimitacion, setNuevaDelimitacion] = useState('');
     const [cuposRequeridos, setCuposRequeridos] = useState(1);
     const [nuevaModalidad, setNuevaModalidad] = useState('Presencial');
@@ -61,7 +62,7 @@ export default function Dashboard() {
     const [editTitulo, setEditTitulo] = useState('');
     const [editPlanteamiento, setEditPlanteamiento] = useState('');
     const [editObjetivoGeneral, setEditObjetivoGeneral] = useState('');
-    const [editObjetivosEspecificos, setEditObjetivosEspecificos] = useState('');
+    const [editObjetivosEspecificos, setEditObjetivosEspecificos] = useState(['']);
     const [editDelimitacion, setEditDelimitacion] = useState('');
     const [editEstado, setEditEstado] = useState('Activo');
     const [editCupos, setEditCupos] = useState(1);
@@ -162,6 +163,8 @@ export default function Dashboard() {
     const handleCrearProyecto = async (e) => {
         e.preventDefault();
         if (user?.rol !== 'Investigador' && user?.rol !== 'Administrador') return;
+        const objetivosTexto = formatearObjetivosParaGuardar(nuevoObjetivosEspecificos);
+        if (!objetivosTexto) { toast.warning("Por favor agrega al menos un objetivo específico."); return; }
         if (nuevasCarreras.length === 0) { toast.warning("Por favor selecciona al menos una carrera para el proyecto."); return; }
         setIsSubmitting(true);
         let finalUrl = '';
@@ -183,15 +186,15 @@ export default function Dashboard() {
 
         const { error } = await supabase.from('proyectos').insert([{
             titulo: nuevoTitulo, planteamiento_problema: nuevoPlanteamiento, objetivo_general: nuevoObjetivoGeneral,
-            objetivos_especificos: nuevoObjetivosEspecificos, delimitacion: nuevaDelimitacion, estado: 'Activo',
+            objetivos_especificos: objetivosTexto, delimitacion: nuevaDelimitacion, estado: 'Activo',
             investigador_id: user.id, cupos_requeridos: cuposRequeridos, documento_protocolo_url: finalUrl,
             modalidad: nuevaModalidad, carrera: carreraFinal, descripcion: nuevoPlanteamiento, objetivo: nuevoObjetivoGeneral,
-            pre_requisitos: nuevoObjetivosEspecificos, requisitos: nuevaDelimitacion
+            pre_requisitos: objetivosTexto, requisitos: nuevaDelimitacion
         }]);
 
         if (error) { toast.error(`Error al crear: ${error.message}`); } else {
             toast.success("Proyecto publicado correctamente.");
-            setIsModalOpen(false); setNuevoTitulo(''); setNuevoPlanteamiento(''); setNuevoObjetivoGeneral(''); setNuevoObjetivosEspecificos(''); setNuevaDelimitacion(''); setCuposRequeridos(1); setNuevaModalidad('Presencial'); setNuevasCarreras([LISTA_CARRERAS[0]]); setProtocoloFile(null); setProtocoloUrl(''); setRefresh(prev => prev + 1);
+            setIsModalOpen(false); setNuevoTitulo(''); setNuevoPlanteamiento(''); setNuevoObjetivoGeneral(''); setNuevoObjetivosEspecificos(['']); setNuevaDelimitacion(''); setCuposRequeridos(1); setNuevaModalidad('Presencial'); setNuevasCarreras([LISTA_CARRERAS[0]]); setProtocoloFile(null); setProtocoloUrl(''); setRefresh(prev => prev + 1);
         }
         setIsSubmitting(false);
     };
@@ -220,7 +223,8 @@ export default function Dashboard() {
     };
 
     const abrirModalEdicion = (proyecto) => {
-        setProyectoEditando(proyecto.id); setEditTitulo(proyecto.titulo); setEditPlanteamiento(proyecto.planteamiento_problema || proyecto.descripcion || ''); setEditObjetivoGeneral(proyecto.objetivo_general || proyecto.objetivo || ''); setEditObjetivosEspecificos(proyecto.objetivos_especificos || proyecto.pre_requisitos || ''); setEditDelimitacion(proyecto.delimitacion || proyecto.requisitos || ''); setEditEstado(proyecto.estado === 'Borrador' ? 'Activo' : (proyecto.estado || 'Activo')); setEditCupos(proyecto.cupos_requeridos || 1); setEditModalidad(proyecto.modalidad || 'Presencial');
+        const listaObjetivos = parsearObjetivos(proyecto.objetivos_especificos || proyecto.pre_requisitos || '');
+        setProyectoEditando(proyecto.id); setEditTitulo(proyecto.titulo); setEditPlanteamiento(proyecto.planteamiento_problema || proyecto.descripcion || ''); setEditObjetivoGeneral(proyecto.objetivo_general || proyecto.objetivo || ''); setEditObjetivosEspecificos(listaObjetivos.length > 0 ? listaObjetivos : ['']); setEditDelimitacion(proyecto.delimitacion || proyecto.requisitos || ''); setEditEstado(proyecto.estado === 'Borrador' ? 'Activo' : (proyecto.estado || 'Activo')); setEditCupos(proyecto.cupos_requeridos || 1); setEditModalidad(proyecto.modalidad || 'Presencial');
         if (proyecto.carrera?.includes('Multidisciplinario')) { setEditCarreras([...LISTA_CARRERAS]); } else if (proyecto.carrera) { setEditCarreras(proyecto.carrera.split(',').map(c => c.trim())); } else { setEditCarreras([]); }
         setEditProtocoloUrl(proyecto.documento_protocolo_url || ''); setEditProtocoloFile(null); setIsEditModalOpen(true);
     };
@@ -228,6 +232,8 @@ export default function Dashboard() {
     const handleActualizarProyecto = async (e) => {
         e.preventDefault();
         if (user?.rol !== 'Investigador' && user?.rol !== 'Administrador') return;
+        const objetivosTexto = formatearObjetivosParaGuardar(editObjetivosEspecificos);
+        if (!objetivosTexto) { toast.warning("Por favor agrega al menos un objetivo específico."); return; }
         if (editCarreras.length === 0) { toast.warning("Por favor selecciona al menos una carrera para el proyecto."); return; }
         setIsSubmitting(true);
         let finalUrl = editProtocoloUrl;
@@ -247,9 +253,9 @@ export default function Dashboard() {
 
         const { data, error } = await supabase.from('proyectos').update({
             titulo: editTitulo, planteamiento_problema: editPlanteamiento, objetivo_general: editObjetivoGeneral,
-            objetivos_especificos: editObjetivosEspecificos, delimitacion: editDelimitacion, estado: editEstado,
+            objetivos_especificos: objetivosTexto, delimitacion: editDelimitacion, estado: editEstado,
             cupos_requeridos: editCupos, documento_protocolo_url: finalUrl, modalidad: editModalidad, carrera: carreraFinal,
-            descripcion: editPlanteamiento, objetivo: editObjetivoGeneral, pre_requisitos: editObjetivosEspecificos, requisitos: editDelimitacion
+            descripcion: editPlanteamiento, objetivo: editObjetivoGeneral, pre_requisitos: objetivosTexto, requisitos: editDelimitacion
         }).eq('id', proyectoEditando).select();
 
         if (error) {
@@ -997,7 +1003,47 @@ export default function Dashboard() {
                                     <div><label className="block text-sm font-medium text-slate-700 mb-1">Título</label><input type="text" required value={nuevoTitulo} onChange={(e) => setNuevoTitulo(e.target.value)} className="w-full px-4 py-2 border border-slate-300 rounded-lg focus:ring-2 focus:ring-blue-500 outline-none" /></div>
                                     <div><label className="block text-sm font-medium text-slate-700 mb-1">Planteamiento del problema</label><textarea required rows="3" value={nuevoPlanteamiento} onChange={(e) => setNuevoPlanteamiento(e.target.value)} className="w-full px-4 py-2 border border-slate-300 rounded-lg focus:ring-2 focus:ring-blue-500 outline-none resize-none" /></div>
                                     <div><label className="block text-sm font-medium text-slate-700 mb-1">Objetivo general</label><textarea required rows="2" value={nuevoObjetivoGeneral} onChange={(e) => setNuevoObjetivoGeneral(e.target.value)} className="w-full px-4 py-2 border border-slate-300 rounded-lg focus:ring-2 focus:ring-blue-500 outline-none resize-none" /></div>
-                                    <div><label className="block text-sm font-medium text-slate-700 mb-1">Objetivos Específicos</label><textarea required rows="2" value={nuevoObjetivosEspecificos} onChange={(e) => setNuevoObjetivosEspecificos(e.target.value)} className="w-full px-4 py-2 border border-slate-300 rounded-lg focus:ring-2 focus:ring-blue-500 outline-none resize-none" /></div>
+                                    <div>
+                                        <div className="flex justify-between items-center mb-1.5">
+                                            <label className="block text-sm font-medium text-slate-700">Objetivos Específicos</label>
+                                            <button
+                                                type="button"
+                                                onClick={() => setNuevoObjetivosEspecificos([...nuevoObjetivosEspecificos, ''])}
+                                                className="text-xs font-semibold text-blue-600 hover:text-blue-800 hover:underline"
+                                            >
+                                                + Agregar objetivo
+                                            </button>
+                                        </div>
+                                        <div className="space-y-2">
+                                            {nuevoObjetivosEspecificos.map((obj, idx) => (
+                                                <div key={idx} className="flex items-center gap-2">
+                                                    <span className="text-xs font-bold text-slate-400 w-5 text-right flex-shrink-0">{idx + 1}.</span>
+                                                    <input
+                                                        type="text"
+                                                        required={idx === 0}
+                                                        value={obj}
+                                                        onChange={(e) => {
+                                                            const copia = [...nuevoObjetivosEspecificos];
+                                                            copia[idx] = e.target.value;
+                                                            setNuevoObjetivosEspecificos(copia);
+                                                        }}
+                                                        placeholder={`Objetivo específico ${idx + 1}...`}
+                                                        className="w-full px-3 py-2 border border-slate-300 rounded-lg text-sm focus:ring-2 focus:ring-blue-500 outline-none"
+                                                    />
+                                                    {nuevoObjetivosEspecificos.length > 1 && (
+                                                        <button
+                                                            type="button"
+                                                            onClick={() => setNuevoObjetivosEspecificos(nuevoObjetivosEspecificos.filter((_, i) => i !== idx))}
+                                                            className="text-slate-400 hover:text-red-500 font-bold px-2 py-1 rounded hover:bg-red-50 transition-colors"
+                                                            title="Quitar objetivo"
+                                                        >
+                                                            ✕
+                                                        </button>
+                                                    )}
+                                                </div>
+                                            ))}
+                                        </div>
+                                    </div>
                                     <div><label className="block text-sm font-medium text-slate-700 mb-1">Hipótesis</label><textarea required rows="2" value={nuevaDelimitacion} onChange={(e) => setNuevaDelimitacion(e.target.value)} className="w-full px-4 py-2 border border-slate-300 rounded-lg focus:ring-2 focus:ring-blue-500 outline-none resize-none" /></div>
                                     <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                                         <div><label className="block text-sm font-medium text-slate-700 mb-1">Cupos Requeridos</label><input type="number" min="1" max="10" required value={cuposRequeridos} onChange={(e) => setCuposRequeridos(parseInt(e.target.value, 10) || 1)} className="w-full px-4 py-2 border border-slate-300 rounded-lg focus:ring-2 focus:ring-blue-500 outline-none" /></div>
@@ -1044,7 +1090,47 @@ export default function Dashboard() {
                                     <div><label className="block text-sm font-medium text-slate-700 mb-1">Título</label><input type="text" required value={editTitulo} onChange={(e) => setEditTitulo(e.target.value)} className="w-full px-4 py-2 border border-slate-300 rounded-lg focus:ring-2 focus:ring-blue-500 outline-none" /></div>
                                     <div><label className="block text-sm font-medium text-slate-700 mb-1">Planteamiento del problema</label><textarea required rows="3" value={editPlanteamiento} onChange={(e) => setEditPlanteamiento(e.target.value)} className="w-full px-4 py-2 border border-slate-300 rounded-lg focus:ring-2 focus:ring-blue-500 outline-none resize-none" /></div>
                                     <div><label className="block text-sm font-medium text-slate-700 mb-1">Objetivo general</label><textarea required rows="2" value={editObjetivoGeneral} onChange={(e) => setEditObjetivoGeneral(e.target.value)} className="w-full px-4 py-2 border border-slate-300 rounded-lg focus:ring-2 focus:ring-blue-500 outline-none resize-none" /></div>
-                                    <div><label className="block text-sm font-medium text-slate-700 mb-1">Objetivos Específicos</label><textarea required rows="2" value={editObjetivosEspecificos} onChange={(e) => setEditObjetivosEspecificos(e.target.value)} className="w-full px-4 py-2 border border-slate-300 rounded-lg focus:ring-2 focus:ring-blue-500 outline-none resize-none" /></div>
+                                    <div>
+                                        <div className="flex justify-between items-center mb-1.5">
+                                            <label className="block text-sm font-medium text-slate-700">Objetivos Específicos</label>
+                                            <button
+                                                type="button"
+                                                onClick={() => setEditObjetivosEspecificos([...editObjetivosEspecificos, ''])}
+                                                className="text-xs font-semibold text-blue-600 hover:text-blue-800 hover:underline"
+                                            >
+                                                + Agregar objetivo
+                                            </button>
+                                        </div>
+                                        <div className="space-y-2">
+                                            {editObjetivosEspecificos.map((obj, idx) => (
+                                                <div key={idx} className="flex items-center gap-2">
+                                                    <span className="text-xs font-bold text-slate-400 w-5 text-right flex-shrink-0">{idx + 1}.</span>
+                                                    <input
+                                                        type="text"
+                                                        required={idx === 0}
+                                                        value={obj}
+                                                        onChange={(e) => {
+                                                            const copia = [...editObjetivosEspecificos];
+                                                            copia[idx] = e.target.value;
+                                                            setEditObjetivosEspecificos(copia);
+                                                        }}
+                                                        placeholder={`Objetivo específico ${idx + 1}...`}
+                                                        className="w-full px-3 py-2 border border-slate-300 rounded-lg text-sm focus:ring-2 focus:ring-blue-500 outline-none"
+                                                    />
+                                                    {editObjetivosEspecificos.length > 1 && (
+                                                        <button
+                                                            type="button"
+                                                            onClick={() => setEditObjetivosEspecificos(editObjetivosEspecificos.filter((_, i) => i !== idx))}
+                                                            className="text-slate-400 hover:text-red-500 font-bold px-2 py-1 rounded hover:bg-red-50 transition-colors"
+                                                            title="Quitar objetivo"
+                                                        >
+                                                            ✕
+                                                        </button>
+                                                    )}
+                                                </div>
+                                            ))}
+                                        </div>
+                                    </div>
                                     <div><label className="block text-sm font-medium text-slate-700 mb-1">Hipótesis</label><textarea required rows="2" value={editDelimitacion} onChange={(e) => setEditDelimitacion(e.target.value)} className="w-full px-4 py-2 border border-slate-300 rounded-lg focus:ring-2 focus:ring-blue-500 outline-none resize-none" /></div>
                                     <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
                                         <div><label className="block text-sm font-medium text-slate-700 mb-1">Cupos</label><input type="number" min="1" max="10" required value={editCupos} onChange={(e) => setEditCupos(parseInt(e.target.value, 10) || 1)} className="w-full px-4 py-2 border border-slate-300 rounded-lg focus:ring-2 focus:ring-blue-500 outline-none" /></div>
