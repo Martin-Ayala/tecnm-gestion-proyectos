@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { useAuth } from '../context/AuthContext';
 import { supabase } from '../lib/supabase';
+import { validarArchivoPDF } from '../lib/fileValidation';
 import { PieChart, Pie, Cell, BarChart, Bar, XAxis, YAxis, Tooltip, Legend, ResponsiveContainer, CartesianGrid } from 'recharts';
 import { Link } from 'react-router-dom';
 import NotificacionesBell from "../components/NotificacionesBell";
@@ -164,6 +165,8 @@ export default function Dashboard() {
         let finalUrl = '';
 
         if (protocoloFile) {
+            const errorArchivo = validarArchivoPDF(protocoloFile);
+            if (errorArchivo) { alert(errorArchivo); setIsSubmitting(false); return; }
             const ext = protocoloFile.name.split('.').pop();
             const fileName = `protocolo_${Date.now()}_${user.id}.${ext}`;
             const { error: uploadError } = await supabase.storage.from('documentos').upload(`protocolos/${fileName}`, protocoloFile);
@@ -226,6 +229,8 @@ export default function Dashboard() {
         let finalUrl = editProtocoloUrl;
 
         if (editProtocoloFile) {
+            const errorArchivo = validarArchivoPDF(editProtocoloFile);
+            if (errorArchivo) { alert(errorArchivo); setIsSubmitting(false); return; }
             const ext = editProtocoloFile.name.split('.').pop();
             const fileName = `protocolo_${Date.now()}_${user.id}.${ext}`;
             const { error: uploadError } = await supabase.storage.from('documentos').upload(`protocolos/${fileName}`, editProtocoloFile);

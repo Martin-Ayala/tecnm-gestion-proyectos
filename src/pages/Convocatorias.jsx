@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { supabase } from '../lib/supabase';
+import { validarArchivoPDF } from '../lib/fileValidation';
 import { useAuth } from '../context/AuthContext';
 
 export default function Convocatorias() {
@@ -56,6 +57,12 @@ export default function Convocatorias() {
         let urlFinal = archivoUrl.trim();
 
         if (archivoFile) {
+            const errorArchivo = validarArchivoPDF(archivoFile);
+            if (errorArchivo) {
+                alert(errorArchivo);
+                setSubiendo(false);
+                return;
+            }
             const ext = archivoFile.name.split('.').pop();
             const fileName = `convocatoria_${Date.now()}.${ext}`;
             const { error: uploadError } = await supabase.storage

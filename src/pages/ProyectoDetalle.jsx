@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
 import { supabase } from '../lib/supabase';
+import { validarArchivoPDF } from '../lib/fileValidation';
 import { useAuth } from '../context/AuthContext';
 import NotificacionesBell from "../components/NotificacionesBell";
 
@@ -226,6 +227,11 @@ export default function ProyectoDetalle() {
   // Subida de Carta de Aceptación por el Docente o Admin
   const handleSubirCartaAceptacion = async (postulacion, archivo) => {
     if (!archivo) return;
+    const errorArchivo = validarArchivoPDF(archivo);
+    if (errorArchivo) {
+      alert(errorArchivo);
+      return;
+    }
     setSubiendoCartaId(postulacion.id);
 
     try {
@@ -289,6 +295,12 @@ export default function ProyectoDetalle() {
 
     if (metodoKardex === 'archivo') {
       if (kardexFile) {
+        const errorArchivo = validarArchivoPDF(kardexFile);
+        if (errorArchivo) {
+          alert(errorArchivo);
+          setPostulando(false);
+          return;
+        }
         const ext = kardexFile.name.split('.').pop();
         const fileName = `solicitud_${user.id}_${Date.now()}.${ext}`;
         const { error: errorStorage } = await supabase.storage
@@ -356,6 +368,8 @@ export default function ProyectoDetalle() {
     let urlFinal;
     if (metodoSubida === 'archivo') {
       if (!archivoFisico) { alert("Selecciona un archivo PDF."); setSubiendoTarea(false); return; }
+      const errorArchivo = validarArchivoPDF(archivoFisico);
+      if (errorArchivo) { alert(errorArchivo); setSubiendoTarea(false); return; }
       const extension = archivoFisico.name.split('.').pop();
       const nombreLimpio = `${Date.now()}_${user.id}.${extension}`;
       const { error: errorStorage } = await supabase.storage.from('documentos').upload(`entregables/${nombreLimpio}`, archivoFisico);
