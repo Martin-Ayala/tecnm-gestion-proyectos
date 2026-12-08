@@ -50,7 +50,7 @@ const comprimirImagen = (archivo, anchoMax = 400, altoMax = 400, calidad = 0.8) 
 };
 
 export default function Perfil() {
-    const { user } = useAuth();
+    const { user, refreshUser } = useAuth();
     const [perfil, setPerfil] = useState(null);
     const [loading, setLoading] = useState(true);
 
@@ -91,13 +91,14 @@ export default function Perfil() {
     const [metricaInvestigador, setMetricaInvestigador] = useState({ proyectos: 0, residentes: 0 });
 
     // 1. Cargar Perfil Inicial
+    const userId = user?.id;
     useEffect(() => {
         const cargarPerfil = async () => {
-            if (!user) return;
+            if (!userId) return;
             const { data, error } = await supabase
                 .from('usuarios')
                 .select('*')
-                .eq('id', user.id)
+                .eq('id', userId)
                 .single();
 
             if (error) {
@@ -122,7 +123,7 @@ export default function Perfil() {
             setLoading(false);
         };
         cargarPerfil();
-    }, [user]);
+    }, [userId]);
 
     // 2. Cargar Métricas Dinámicas basadas en el rol
     useEffect(() => {
@@ -260,14 +261,19 @@ export default function Perfil() {
 
             const publicUrlConCacheBuster = `${urlData.publicUrl}?t=${Date.now()}`;
 
-            const { error: updateError } = await supabase
+            const { data: updateData, error: updateError } = await supabase
                 .from('usuarios')
                 .update({ avatar_url: publicUrlConCacheBuster })
-                .eq('id', user.id);
+                .eq('id', user.id)
+                .select();
 
             if (updateError) throw updateError;
+            if (!updateData || updateData.length === 0) {
+                throw new Error('La base de datos bloqueó la actualización del avatar (RLS).');
+            }
 
             setAvatarUrl(publicUrlConCacheBuster);
+            await refreshUser();
             alert('¡Foto de perfil actualizada con éxito!');
 
         } catch (error) {
@@ -280,14 +286,18 @@ export default function Perfil() {
     const handleActualizarDatos = async (e) => {
         e.preventDefault();
         setGuardandoInfo(true);
-        const { error } = await supabase
+        const { data, error } = await supabase
             .from('usuarios')
             .update({ telefono: telefono })
-            .eq('id', user.id);
+            .eq('id', user.id)
+            .select();
 
         if (error) {
             alert('Error al guardar datos de contacto: ' + error.message);
+        } else if (!data || data.length === 0) {
+            alert('⚠️ La base de datos bloqueó la actualización (RLS).');
         } else {
+            await refreshUser();
             alert('Datos de contacto actualizados correctamente.');
         }
         setGuardandoInfo(false);
@@ -319,14 +329,18 @@ export default function Perfil() {
             };
         }
 
-        const { error } = await supabase
+        const { data, error } = await supabase
             .from('usuarios')
             .update(updates)
-            .eq('id', user.id);
+            .eq('id', user.id)
+            .select();
 
         if (error) {
             alert('Error al actualizar tu perfil: ' + error.message);
+        } else if (!data || data.length === 0) {
+            alert('⚠️ La base de datos bloqueó la actualización (RLS).');
         } else {
+            await refreshUser();
             alert('¡Perfil profesional actualizado con éxito!');
         }
         setGuardandoPerfilRoles(false);
@@ -334,17 +348,20 @@ export default function Perfil() {
 
     const handleActualizarDatosAdmin = async () => {
         setGuardandoAdminInfo(true);
-        const { error } = await supabase
+        const { data, error } = await supabase
             .from('usuarios')
             .update({
                 nombre_completo: editNombre,
                 numero_control: editControl,
                 carrera: editCarrera
             })
-            .eq('id', user.id);
+            .eq('id', user.id)
+            .select();
 
         if (error) {
             alert('Error al modificar los datos: ' + error.message);
+        } else if (!data || data.length === 0) {
+            alert('⚠️ La base de datos bloqueó la actualización (RLS).');
         } else {
             setPerfil(prev => ({
                 ...prev,
@@ -352,6 +369,7 @@ export default function Perfil() {
                 numero_control: editControl,
                 carrera: editCarrera
             }));
+            await refreshUser();
             setModoAdminEdicion(false);
             alert('Perfil administrativo actualizado con éxito.');
         }
@@ -363,18 +381,23 @@ export default function Perfil() {
         if (!mensajeReporte.trim()) return;
         setEnviandoReporte(true);
 
-        const { data: adminUser } = await supabase
+        const { data: adminUser, error: errAdmin } = await supabase
             .from('usuarios')
             .select('id')
             .eq('rol', 'Administrador')
             .limit(1)
-            .single();
+            .maybeSingle();
+
+        if (errAdmin) {
+            console.error('Error buscando administrador:', errAdmin);
+        }
 
         if (adminUser) {
+            const rolTexto = perfil.rol ? perfil.rol.toLowerCase() : 'usuario';
             const { error } = await supabase.from('notificaciones').insert([{
                 usuario_id: adminUser.id,
                 tipo: 'soporte',
-                mensaje: `El estudiante ${perfil.nombre_completo} solicita una corrección en su perfil: "${mensajeReporte}"`
+                mensaje: `El ${rolTexto} ${perfil.nombre_completo} solicita una corrección en su perfil: "${mensajeReporte}"`
             }]);
 
             if (error) {

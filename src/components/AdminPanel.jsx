@@ -130,17 +130,20 @@ export default function AdminPanel({ onRefreshProyectos, user }) {
         e.preventDefault();
         setGuardandoUsuario(true);
 
-        const { error } = await supabase
+        const { data, error } = await supabase
             .from('usuarios')
             .update({
                 nombre_completo: editNombre,
                 numero_control: editControl,
                 carrera: editCarrera
             })
-            .eq('id', usuarioEditando);
+            .eq('id', usuarioEditando)
+            .select();
 
         if (error) {
             alert(`Error al actualizar usuario: ${error.message}`);
+        } else if (!data || data.length === 0) {
+            alert('⚠️ La base de datos bloqueó la actualización (0 filas afectadas). Verifica los permisos RLS en Supabase.');
         } else {
             setUsuarios(usuarios.map(u => u.id === usuarioEditando ? {
                 ...u,
@@ -612,8 +615,8 @@ export default function AdminPanel({ onRefreshProyectos, user }) {
                                             <div className="flex items-center gap-2 mb-2">
                                                 <span className="bg-amber-500 text-white text-[10px] font-bold px-2 py-0.5 rounded uppercase tracking-wider">Ticket de Soporte</span>
                                                 <span className="text-xs text-slate-500 font-semibold">
-                                                    {(reporte.created_at || reporte.fecha_creacion)
-                                                        ? new Date(reporte.created_at || reporte.fecha_creacion).toLocaleDateString('es-MX', { hour: '2-digit', minute: '2-digit' })
+                                                    {(reporte.creado_en || reporte.created_at || reporte.fecha_creacion)
+                                                        ? new Date(reporte.creado_en || reporte.created_at || reporte.fecha_creacion).toLocaleDateString('es-MX', { hour: '2-digit', minute: '2-digit' })
                                                         : 'Reciente'}
                                                 </span>
                                             </div>

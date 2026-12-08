@@ -104,12 +104,6 @@ export default function Convocatorias() {
     const handleEliminar = async (conv) => {
         if (!window.confirm(`¿Estás seguro de eliminar la convocatoria "${conv.titulo}"?`)) return;
 
-        if (conv.archivo_url && conv.archivo_url.includes('supabase.co/storage')) {
-            const partes = conv.archivo_url.split('/');
-            const nombreArchivo = partes[partes.length - 1];
-            await supabase.storage.from('documentos').remove([`convocatorias/${nombreArchivo}`]);
-        }
-
         const { data, error } = await supabase
             .from('convocatorias')
             .delete()
@@ -125,6 +119,13 @@ export default function Convocatorias() {
             return;
         }
 
+        if (conv.archivo_url && conv.archivo_url.includes('supabase.co/storage')) {
+            const partes = conv.archivo_url.split('?')[0].split('/');
+            const nombreArchivo = partes[partes.length - 1];
+            const { error: errStorage } = await supabase.storage.from('documentos').remove([`convocatorias/${nombreArchivo}`]);
+            if (errStorage) console.error('Error al borrar archivo de Storage:', errStorage);
+        }
+
         const restantes = convocatorias.filter((c) => c.id !== conv.id);
         setConvocatorias(restantes);
         if (seleccionada?.id === conv.id) {
@@ -137,6 +138,7 @@ export default function Convocatorias() {
         try {
             setDescargando(true);
             const response = await fetch(conv.archivo_url);
+            if (!response.ok) throw new Error(`HTTP ${response.status}`);
             const blob = await response.blob();
             const urlBlob = window.URL.createObjectURL(blob);
             const link = document.createElement('a');

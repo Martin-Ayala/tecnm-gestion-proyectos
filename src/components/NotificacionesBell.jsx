@@ -12,19 +12,20 @@ export default function NotificacionesBell() {
     if (!user) return;
 
     const fetchNotificaciones = async () => {
-      const { data } = await supabase
+      const { data, error } = await supabase
         .from('notificaciones')
         .select('*')
         .eq('usuario_id', user.id)
         .order('creado_en', { ascending: false })
         .limit(10);
-      setNotificaciones(data || []);
+      if (error) console.error('Error al cargar notificaciones:', error);
+      else setNotificaciones(data || []);
     };
 
     fetchNotificaciones();
 
     const canal = supabase
-      .channel('notificaciones-live')
+      .channel(`notificaciones-live-${user.id}`)
       .on('postgres_changes', {
         event: 'INSERT',
         schema: 'public',
@@ -56,10 +57,15 @@ export default function NotificacionesBell() {
 
     if (nuevoEstado && noLeidas > 0) {
       const ids = notificaciones.filter(n => !n.leida).map(n => n.id);
-      await supabase
+      const { error } = await supabase
         .from('notificaciones')
         .update({ leida: true })
         .in('id', ids);
+
+      if (error) {
+        console.error('Error al marcar notificaciones como leídas:', error);
+        return;
+      }
 
       setNotificaciones(notificaciones.map(n => ({ ...n, leida: true })));
     }

@@ -20,17 +20,18 @@ export default function Login() {
 
   const [isLogin, setIsLogin] = useState(true);
   const [loading, setLoading] = useState(false);
+  const [registrando, setRegistrando] = useState(false);
   const [errorMsg, setErrorMsg] = useState('');
 
   const navigate = useNavigate();
-  const { user } = useAuth();
+  const { user, refreshUser } = useAuth();
 
-  // Redirige automáticamente apenas AuthContext confirme el perfil del usuario
+  // Redirige automáticamente apenas AuthContext confirme el perfil del usuario (sin interrumpir un registro en curso)
   useEffect(() => {
-    if (user) {
+    if (user && !registrando) {
       navigate('/dashboard', { replace: true });
     }
-  }, [user, navigate]);
+  }, [user, registrando, navigate]);
 
   const handleAuth = async (e) => {
     e.preventDefault();
@@ -51,9 +52,15 @@ export default function Login() {
           throw new Error('La contraseña debe tener al menos 6 caracteres.');
         }
 
+        setRegistrando(true);
+
         // REGISTRO
         const { data, error } = await supabase.auth.signUp({ email, password });
         if (error) throw error;
+
+        if (data?.user?.identities && data.user.identities.length === 0) {
+          throw new Error('Este correo institucional ya está registrado. Intenta iniciar sesión.');
+        }
         
         if (data?.user) {
           // Preparamos los datos básicos
@@ -78,12 +85,22 @@ export default function Login() {
           if (dbError) throw dbError;
         }
 
-        alert('Registro exitoso. Ahora puedes iniciar sesión.');
+        if (data?.session) {
+          // Sesión iniciada automáticamente: refrescamos el perfil completo con rol antes de redirigir
+          await refreshUser();
+          setRegistrando(false);
+          setLoading(false);
+          return;
+        }
+
+        alert('Registro exitoso. Revisa tu correo institucional si requiere confirmación, o inicia sesión ahora.');
         setIsLogin(true);
+        setRegistrando(false);
         setLoading(false);
       }
     } catch (error) {
       setErrorMsg(error.message);
+      setRegistrando(false);
       setLoading(false); 
     }
   };

@@ -199,6 +199,13 @@ export default function Dashboard() {
             alert("⚠️ La base de datos bloqueó la eliminación (0 filas afectadas). Verifica los permisos RLS en Supabase.");
             return;
         }
+        const protocoloEliminado = data[0]?.documento_protocolo_url;
+        if (protocoloEliminado && protocoloEliminado.includes('supabase.co/storage')) {
+            const partes = protocoloEliminado.split('?')[0].split('/');
+            const nombreArchivo = partes[partes.length - 1];
+            const { error: errStorage } = await supabase.storage.from('documentos').remove([`protocolos/${nombreArchivo}`]);
+            if (errStorage) console.error("Error al borrar protocolo de Storage:", errStorage);
+        }
         setRefresh(prev => prev + 1);
     };
 
@@ -252,13 +259,19 @@ export default function Dashboard() {
 
     const cambiarEstadoPostulacion = async (postulacionId, nuevoEstado) => {
         const post = postulaciones.find(p => p.id === postulacionId);
-        const { error } = await supabase.from('postulaciones').update({ estado: nuevoEstado }).eq('id', postulacionId);
-        if (error) { alert("Error al actualizar el estado."); } else {
-            setPostulaciones(postulaciones.map(p => p.id === postulacionId ? { ...p, estado: nuevoEstado } : p));
-            setRefresh(prev => prev + 1);
-            if (post?.id_estudiante) {
-                await supabase.from('notificaciones').insert([{ usuario_id: post.id_estudiante, tipo: nuevoEstado.toLowerCase(), mensaje: `Tu postulación al proyecto "${proyectoActualTit}" ha sido ${nuevoEstado.toLowerCase()}.` }]);
-            }
+        const { data, error } = await supabase.from('postulaciones').update({ estado: nuevoEstado }).eq('id', postulacionId).select();
+        if (error) {
+            alert("Error al actualizar el estado.");
+            return;
+        }
+        if (!data || data.length === 0) {
+            alert("⚠️ La base de datos bloqueó la acción (0 filas afectadas). Verifica los permisos RLS de 'postulaciones' en Supabase.");
+            return;
+        }
+        setPostulaciones(postulaciones.map(p => p.id === postulacionId ? { ...p, estado: nuevoEstado } : p));
+        setRefresh(prev => prev + 1);
+        if (post?.id_estudiante) {
+            await supabase.from('notificaciones').insert([{ usuario_id: post.id_estudiante, tipo: nuevoEstado.toLowerCase(), mensaje: `Tu postulación al proyecto "${proyectoActualTit}" ha sido ${nuevoEstado.toLowerCase()}.` }]);
         }
     };
 

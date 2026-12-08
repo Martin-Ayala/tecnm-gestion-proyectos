@@ -119,6 +119,8 @@ export default function ProyectoDetalle() {
   const [residenteSeleccionado, setResidenteSeleccionado] = useState(null);
 
   useEffect(() => {
+    let activo = true;
+
     const fetchDatos = async () => {
       const { data: dataProyecto, error: errorProyecto } = await supabase
         .from('proyectos')
@@ -127,7 +129,7 @@ export default function ProyectoDetalle() {
             investigador:usuarios!investigador_id(
                 id, nombre_completo, avatar_url, correo_institucional, telefono, departamento, ubicacion_cubiculo, lineas_investigacion
             ),
-            postulaciones:postulaciones(
+            postulaciones:postulaciones!id_proyecto(
                 id, estado, documento_carta_aceptacion_url,
                 estudiante:usuarios!id_estudiante(
                     id, nombre_completo, avatar_url, telefono, correo_institucional, semestre, habilidades, enlaces_profesionales, carrera, numero_control
@@ -137,8 +139,13 @@ export default function ProyectoDetalle() {
         .eq('id', id)
         .single();
 
+      if (!activo) return;
+
       if (errorProyecto) {
         console.error("Error al cargar proyecto:", errorProyecto);
+        setProyecto(null);
+        setResidentesProyecto([]);
+        setAlumnosAceptados(0);
       } else {
         setProyecto(dataProyecto);
         
@@ -148,12 +155,15 @@ export default function ProyectoDetalle() {
       }
 
       if (user?.rol === 'Estudiante') {
-        const { data: dataPostulacion } = await supabase
+        const { data: dataPostulacion, error: errorPost } = await supabase
           .from('postulaciones')
           .select('id, estado, mensaje_estudiante, documento_kardex_url, documento_carta_aceptacion_url')
           .eq('id_proyecto', id)
           .eq('id_estudiante', user.id)
           .maybeSingle();
+
+        if (!activo) return;
+        if (errorPost) console.error("Error al cargar postulación:", errorPost);
 
         if (dataPostulacion) {
           setYaPostulado(dataPostulacion.estado); 
@@ -161,16 +171,40 @@ export default function ProyectoDetalle() {
           setMensaje(dataPostulacion.mensaje_estudiante || '');
           setKardexUrl(dataPostulacion.documento_kardex_url || '');
           setCartaAceptacionUrl(dataPostulacion.documento_carta_aceptacion_url || null);
+        } else {
+          setYaPostulado(null);
+          setIdPostulacionExistente(null);
+          setMensaje('');
+          setKardexUrl('');
+          setKardexFile(null);
+          setCartaAceptacionUrl(null);
         }
+      } else {
+        setYaPostulado(null);
+        setIdPostulacionExistente(null);
+        setCartaAceptacionUrl(null);
       }
 
       if (user) {
-        const { data: dataEntregables } = await supabase.from('tareas_entregables').select('*, estudiante:usuarios!id_estudiante(nombre_completo)').eq('id_proyecto', id).order('creado_en', { ascending: false });
-        if (dataEntregables) setEntregables(dataEntregables);
+        const { data: dataEntregables, error: errorEntregables } = await supabase
+          .from('tareas_entregables')
+          .select('*, estudiante:usuarios!id_estudiante(nombre_completo)')
+          .eq('id_proyecto', id)
+          .order('creado_en', { ascending: false });
+
+        if (!activo) return;
+        if (errorEntregables) console.error("Error al cargar entregables:", errorEntregables);
+        setEntregables(dataEntregables || []);
+      } else {
+        setEntregables([]);
       }
       setLoading(false);
     };
     fetchDatos();
+
+    return () => {
+      activo = false;
+    };
   }, [id, user]);
 
   // Subida de Carta de Aceptación por el Docente o Admin
@@ -234,27 +268,28 @@ export default function ProyectoDetalle() {
     let urlFinalDocumento = kardexUrl.trim();
 
     if (metodoKardex === 'archivo') {
-      if (!kardexFile) {
+      if (kardexFile) {
+        const ext = kardexFile.name.split('.').pop();
+        const fileName = `solicitud_${user.id}_${Date.now()}.${ext}`;
+        const { error: errorStorage } = await supabase.storage
+          .from('documentos')
+          .upload(`cartas_solicitud/${fileName}`, kardexFile);
+
+        if (errorStorage) {
+          alert(`Error al subir el documento: ${errorStorage.message}`);
+          setPostulando(false);
+          return;
+        }
+
+        const { data: dataUrl } = supabase.storage
+          .from('documentos')
+          .getPublicUrl(`cartas_solicitud/${fileName}`);
+        urlFinalDocumento = dataUrl.publicUrl;
+      } else if (!urlFinalDocumento) {
         alert("Por favor selecciona el archivo PDF de tu Carta de Solicitud.");
         setPostulando(false);
         return;
       }
-      const ext = kardexFile.name.split('.').pop();
-      const fileName = `solicitud_${user.id}_${Date.now()}.${ext}`;
-      const { error: errorStorage } = await supabase.storage
-        .from('documentos')
-        .upload(`cartas_solicitud/${fileName}`, kardexFile);
-
-      if (errorStorage) {
-        alert(`Error al subir el documento: ${errorStorage.message}`);
-        setPostulando(false);
-        return;
-      }
-
-      const { data: dataUrl } = supabase.storage
-        .from('documentos')
-        .getPublicUrl(`cartas_solicitud/${fileName}`);
-      urlFinalDocumento = dataUrl.publicUrl;
     } else if (!urlFinalDocumento) {
       alert("Por favor introduce el enlace de tu Carta de Solicitud.");
       setPostulando(false);
@@ -264,9 +299,14 @@ export default function ProyectoDetalle() {
     let errorOperacion;
 
     if (idPostulacionExistente && yaPostulado === 'Rechazado') {
-      const { error } = await supabase.from('postulaciones').update({
+      const { data, error } = await supabase.from('postulaciones').update({
         mensaje_estudiante: mensaje, documento_kardex_url: urlFinalDocumento, estado: 'Pendiente', fecha_postulacion: new Date().toISOString()
-      }).eq('id', idPostulacionExistente);
+      }).eq('id', idPostulacionExistente).select();
+      if (!error && (!data || data.length === 0)) {
+        alert("⚠️ La base de datos bloqueó la actualización (RLS). Verifica los permisos para reenviar tu postulación.");
+        setPostulando(false);
+        return;
+      }
       errorOperacion = error;
     } else {
       const { data, error } = await supabase.from('postulaciones').insert([{ id_proyecto: id, id_estudiante: user.id, mensaje_estudiante: mensaje, documento_kardex_url: urlFinalDocumento, estado: 'Pendiente' }]).select().single();
@@ -313,31 +353,44 @@ export default function ProyectoDetalle() {
     if (obs === null) return;
     let califNum = null;
     if (nuevoEstado === 'Aprobado') {
-      const califStr = prompt("Asigna una calificación (0 - 100):", tarea.calificacion || "");
-      if (califStr !== null && califStr.trim() !== '') {
+      const califStr = prompt("Asigna una calificación (0 - 100):", tarea.calificacion ?? "");
+      if (califStr === null) return;
+      if (califStr.trim() !== '') {
         const parsed = parseInt(califStr, 10);
-        if (!isNaN(parsed)) califNum = parsed;
+        if (isNaN(parsed) || parsed < 0 || parsed > 100) {
+          alert("Por favor ingresa una calificación válida entre 0 y 100.");
+          return;
+        }
+        califNum = parsed;
       }
     }
-    const { error } = await supabase.from('tareas_entregables').update({ estado: nuevoEstado, observaciones_retroalimentacion: obs, calificacion: califNum }).eq('id', tarea.id);
-    if (error) { alert("Error al actualizar la revisión."); console.error(error); } 
-    else {
-      setEntregables(entregables.map(t => t.id === tarea.id ? { ...t, estado: nuevoEstado, observaciones_retroalimentacion: obs, calificacion: califNum } : t));
-      if (tarea.id_estudiante) { await supabase.from('notificaciones').insert([{ usuario_id: tarea.id_estudiante, tipo: 'revision', mensaje: `Tu entrega "${tarea.titulo_tarea}" fue marcada como: ${nuevoEstado}. Retroalimentación: "${obs}"` }]); }
+    const { data, error } = await supabase
+      .from('tareas_entregables')
+      .update({ estado: nuevoEstado, observaciones_retroalimentacion: obs, calificacion: califNum })
+      .eq('id', tarea.id)
+      .select();
+    if (error) { alert("Error al actualizar la revisión."); console.error(error); return; }
+    if (!data || data.length === 0) {
+      alert("⚠️ La base de datos bloqueó la actualización (RLS). Verifica tus permisos para calificar entregables.");
+      return;
     }
+    setEntregables(entregables.map(t => t.id === tarea.id ? { ...t, estado: nuevoEstado, observaciones_retroalimentacion: obs, calificacion: califNum } : t));
+    if (tarea.id_estudiante) { await supabase.from('notificaciones').insert([{ usuario_id: tarea.id_estudiante, tipo: 'revision', mensaje: `Tu entrega "${tarea.titulo_tarea}" fue marcada como: ${nuevoEstado}. Retroalimentación: "${obs}"` }]); }
   };
 
   const handleEliminarTarea = async (tarea) => {
     if (!window.confirm(`¿Estás seguro de eliminar el entregable "${tarea.titulo_tarea}"? Esta acción no se puede deshacer.`)) return;
+    const { data, error } = await supabase.from('tareas_entregables').delete().eq('id', tarea.id).select(); 
+    if (error) { alert(`Error al eliminar el entregable: ${error.message}`); console.error(error); return; }
+    if (!data || data.length === 0) { alert("La base de datos bloqueó la eliminación (0 filas afectadas). Verifica tus permisos."); return; }
+
     if (tarea.archivo_adjunto_url && tarea.archivo_adjunto_url.includes('supabase.co/storage')) {
-      const urlParts = tarea.archivo_adjunto_url.split('/');
+      const urlParts = tarea.archivo_adjunto_url.split('?')[0].split('/');
       const fileName = urlParts[urlParts.length - 1];
       const { error: errStorage } = await supabase.storage.from('documentos').remove([`entregables/${fileName}`]);
       if (errStorage) console.error("Error al borrar archivo de Storage:", errStorage);
     }
-    const { data, error } = await supabase.from('tareas_entregables').delete().eq('id', tarea.id).select(); 
-    if (error) { alert(`Error al eliminar el entregable: ${error.message}`); console.error(error); return; }
-    if (!data || data.length === 0) { alert("La base de datos bloqueó la eliminación (0 filas afectadas). Verifica tus permisos."); return; }
+
     setEntregables(entregables.filter(t => t.id !== tarea.id));
   };
 

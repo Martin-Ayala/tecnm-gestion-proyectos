@@ -1,4 +1,4 @@
-import { createContext, useContext, useEffect, useRef, useState } from 'react';
+import { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react';
 import { supabase } from '../lib/supabase';
 
 const AuthContext = createContext({});
@@ -7,8 +7,11 @@ export const AuthProvider = ({ children }) => {
   const [user, setUser] = useState(null);
   const [loading, setLoading] = useState(true);
   const hasLoadedUser = useRef(false);
+  const currentAuthUserRef = useRef(null);
 
-  const fetchUserProfile = async (authUser) => {
+  const fetchUserProfile = useCallback(async (authUser) => {
+    currentAuthUserRef.current = authUser || null;
+
     if (!authUser) {
       hasLoadedUser.current = false;
       setUser(null);
@@ -25,7 +28,7 @@ export const AuthProvider = ({ children }) => {
       .from('usuarios')
       .select('*')
       .eq('id', authUser.id)
-      .single();
+      .maybeSingle();
 
     if (error) console.error("Error al obtener perfil:", error);
 
@@ -37,22 +40,29 @@ export const AuthProvider = ({ children }) => {
 
     hasLoadedUser.current = true;
     setLoading(false);
-  };
+  }, []);
+
+  const refreshUser = useCallback(async () => {
+    const { data: { session } } = await supabase.auth.getSession();
+    const authUser = session?.user || currentAuthUserRef.current;
+    if (authUser) {
+      await fetchUserProfile(authUser);
+    }
+  }, [fetchUserProfile]);
 
   useEffect(() => {
-    supabase.auth.getSession().then(({ data: { session } }) => {
-      fetchUserProfile(session?.user);
-    });
-
     const { data: { subscription } } = supabase.auth.onAuthStateChange((_event, session) => {
-      fetchUserProfile(session?.user);
+      // Desacopla la consulta a BD del callback síncrono de GoTrue
+      setTimeout(() => {
+        fetchUserProfile(session?.user);
+      }, 0);
     });
 
     return () => subscription.unsubscribe();
-  }, []);
+  }, [fetchUserProfile]);
 
   return (
-    <AuthContext.Provider value={{ user, loading }}>
+    <AuthContext.Provider value={{ user, loading, refreshUser }}>
       {children}
     </AuthContext.Provider>
   );
