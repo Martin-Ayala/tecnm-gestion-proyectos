@@ -200,23 +200,39 @@ export default function AdminPanel({ onRefreshProyectos, user }) {
             : `Solicitud de "${usuario.nombre_completo}" marcada como rechazada.`);
     };
 
-    // Eliminar usuario de la tabla pública (SOLO ADMIN)
+    // Eliminar usuario por completo (public.usuarios + auth.users vía Edge Function, SOLO ADMIN)
     const handleEliminarUsuario = async (usuarioId, nombre) => {
         if (!esAdmin) return;
         if (usuarioId === user?.id) {
             alert('No puedes eliminar tu propia cuenta de Administrador.');
             return;
         }
-        if (!window.confirm(`¿Estás seguro de eliminar a "${nombre}" del sistema? Esta acción borrará también sus proyectos y postulaciones asociadas.`)) return;
+        if (!window.confirm(`¿Estás seguro de eliminar a "${nombre}" del sistema? Esta acción borrará su cuenta de acceso, proyectos y postulaciones asociadas.`)) return;
 
-        const { data, error } = await supabase.from('usuarios').delete().eq('id', usuarioId).select();
+        const { data, error } = await supabase.functions.invoke('eliminar-usuario', {
+            body: { usuarioId }
+        });
 
-        if (error) { alert(`No se pudo eliminar el usuario: ${error.message}`); return; }
-        if (!data || data.length === 0) { alert('La base de datos bloqueó la eliminación (0 filas afectadas).'); return; }
+        if (error) {
+            let detalle = error.message;
+            try {
+                const body = await error.context?.json();
+                if (body?.error) detalle = body.error;
+            } catch {
+                // Usa el mensaje genérico de error si no hay JSON
+            }
+            alert(`No se pudo eliminar el usuario: ${detalle}`);
+            return;
+        }
+
+        if (data?.error) {
+            alert(`No se pudo eliminar el usuario: ${data.error}`);
+            return;
+        }
 
         setUsuarios(usuarios.filter(u => u.id !== usuarioId));
         if (onRefreshProyectos) onRefreshProyectos();
-        alert(`Usuario "${nombre}" eliminado con éxito.`);
+        alert(`Usuario "${nombre}" eliminado por completo del sistema (perfil y acceso Auth).`);
     };
 
     // Marcar Reporte de Soporte como Resuelto
