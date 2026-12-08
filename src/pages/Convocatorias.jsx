@@ -46,6 +46,7 @@ export default function Convocatorias() {
 
     const handlePublicar = async (e) => {
         e.preventDefault();
+        if (!esAdmin) return;
         if (!archivoFile && !archivoUrl.trim()) {
             alert('Por favor sube un archivo PDF o pega un enlace externo.');
             return;
@@ -102,6 +103,7 @@ export default function Convocatorias() {
     };
 
     const handleEliminar = async (conv) => {
+        if (!esAdmin) return;
         if (!window.confirm(`¿Estás seguro de eliminar la convocatoria "${conv.titulo}"?`)) return;
 
         const { data, error } = await supabase

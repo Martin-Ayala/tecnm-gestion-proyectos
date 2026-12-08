@@ -60,7 +60,7 @@ export default function AdminPanel({ onRefreshProyectos, user }) {
                 .select(`
                   id, estado, fecha_postulacion, documento_kardex_url, id_estudiante,
                   estudiante:usuarios!id_estudiante(nombre_completo, correo_institucional, numero_control, carrera),
-                  proyecto:proyectos!id_proyecto(id, titulo, investigador_id, investigador:usuarios!investigador_id(nombre_completo))
+                  proyecto:proyectos!id_proyecto(id, titulo, investigador_id, cupos_requeridos, investigador:usuarios!investigador_id(nombre_completo))
                 `)
                 .order('fecha_postulacion', { ascending: false });
 
@@ -97,6 +97,10 @@ export default function AdminPanel({ onRefreshProyectos, user }) {
     // Cambiar rol de un usuario (SOLO ADMIN)
     const handleCambiarRol = async (usuarioId, nuevoRol) => {
         if (!esAdmin) return;
+        if (usuarioId === user?.id) {
+            alert('No puedes cambiar tu propio rol de Administrador.');
+            return;
+        }
         const { data, error } = await supabase
             .from('usuarios')
             .update({ rol: nuevoRol })
@@ -119,6 +123,7 @@ export default function AdminPanel({ onRefreshProyectos, user }) {
 
     // Editar Datos Básicos de Usuario (SOLO ADMIN)
     const abrirModalEdicionUsuario = (usuario) => {
+        if (!esAdmin) return;
         setUsuarioEditando(usuario.id);
         setEditNombre(usuario.nombre_completo || '');
         setEditControl(usuario.numero_control || '');
@@ -128,6 +133,7 @@ export default function AdminPanel({ onRefreshProyectos, user }) {
 
     const handleGuardarEdicionUsuario = async (e) => {
         e.preventDefault();
+        if (!esAdmin) return;
         setGuardandoUsuario(true);
 
         const { data, error } = await supabase
@@ -160,6 +166,10 @@ export default function AdminPanel({ onRefreshProyectos, user }) {
     // Eliminar usuario de la tabla pública (SOLO ADMIN)
     const handleEliminarUsuario = async (usuarioId, nombre) => {
         if (!esAdmin) return;
+        if (usuarioId === user?.id) {
+            alert('No puedes eliminar tu propia cuenta de Administrador.');
+            return;
+        }
         if (!window.confirm(`¿Estás seguro de eliminar a "${nombre}" del sistema? Esta acción borrará también sus proyectos y postulaciones asociadas.`)) return;
 
         const { data, error } = await supabase.from('usuarios').delete().eq('id', usuarioId).select();
@@ -174,6 +184,7 @@ export default function AdminPanel({ onRefreshProyectos, user }) {
 
     // Marcar Reporte de Soporte como Resuelto
     const handleResolverReporte = async (reporteId) => {
+        if (!esAdmin) return;
         const { data, error } = await supabase
             .from('notificaciones')
             .delete()
@@ -197,6 +208,26 @@ export default function AdminPanel({ onRefreshProyectos, user }) {
 
     // Intervenir postulación (ADMIN O INVESTIGADOR DUEÑO DEL PROYECTO)
     const handleDictamenAdmin = async (post, nuevoEstado) => {
+        if (!esAdmin && post.proyecto?.investigador_id !== user?.id) return;
+
+        if (nuevoEstado === 'Aceptado' && post.proyecto?.id) {
+            const cuposMax = post.proyecto.cupos_requeridos || 1;
+            const { count: aceptadosActuales, error: errCupos } = await supabase
+                .from('postulaciones')
+                .select('*', { count: 'exact', head: true })
+                .eq('id_proyecto', post.proyecto.id)
+                .eq('estado', 'Aceptado');
+
+            if (errCupos) {
+                alert('Error al verificar los cupos disponibles del proyecto.');
+                return;
+            }
+            if ((aceptadosActuales || 0) >= cuposMax) {
+                alert(`⚠️ Cupo lleno: este proyecto solo admite ${cuposMax} alumno(s) y ya tiene ${aceptadosActuales} aceptado(s).`);
+                return;
+            }
+        }
+
         const { data, error } = await supabase
             .from('postulaciones')
             .update({ estado: nuevoEstado })
@@ -214,6 +245,7 @@ export default function AdminPanel({ onRefreshProyectos, user }) {
         }
 
         setTodasPostulaciones(todasPostulaciones.map(p => p.id === post.id ? { ...p, estado: nuevoEstado } : p));
+        if (onRefreshProyectos) onRefreshProyectos();
 
         if (post.id_estudiante) {
             const autorDictamen = esAdmin ? "[Administración]" : "[Investigador Titular]";
@@ -227,13 +259,14 @@ export default function AdminPanel({ onRefreshProyectos, user }) {
         }
     };
 
-    const handleEliminarPostulacion = async (postulacionId) => {
+    const handleEliminarPostulacion = async (post) => {
+        if (!esAdmin && post.proyecto?.investigador_id !== user?.id) return;
         if (!window.confirm("¿Estás seguro de borrar permanentemente esta solicitud? Si lo haces, el estudiante quedará desbloqueado y podrá volver a postularse a este proyecto.")) return;
 
         const { data, error } = await supabase
             .from('postulaciones')
             .delete()
-            .eq('id', postulacionId)
+            .eq('id', post.id)
             .select();
 
         if (error) {
@@ -246,7 +279,7 @@ export default function AdminPanel({ onRefreshProyectos, user }) {
             return;
         }
 
-        setTodasPostulaciones(todasPostulaciones.filter(p => p.id !== postulacionId));
+        setTodasPostulaciones(todasPostulaciones.filter(p => p.id !== post.id));
         if (onRefreshProyectos) onRefreshProyectos();
         alert("Solicitud eliminada. El estudiante ya puede volver a postularse.");
     };
@@ -285,6 +318,7 @@ export default function AdminPanel({ onRefreshProyectos, user }) {
     };
 
     const exportarCSV = (tipo) => {
+        if (tipo === 'usuarios' && !esAdmin) return;
         let encabezados, filas, nombreArchivo;
 
         if (tipo === 'usuarios') {
@@ -349,12 +383,14 @@ export default function AdminPanel({ onRefreshProyectos, user }) {
                 </div>
 
                 <div className="flex gap-2 flex-wrap">
-                    <button
-                        onClick={() => exportarCSV('usuarios')}
-                        className="bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 px-3 py-2 rounded-lg text-xs font-semibold transition-colors flex items-center gap-1.5"
-                    >
-                        👥 Exportar Directorio
-                    </button>
+                    {esAdmin && (
+                        <button
+                            onClick={() => exportarCSV('usuarios')}
+                            className="bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 px-3 py-2 rounded-lg text-xs font-semibold transition-colors flex items-center gap-1.5"
+                        >
+                            👥 Exportar Directorio
+                        </button>
+                    )}
                     <button
                         onClick={() => exportarCSV('postulaciones')}
                         className="bg-emerald-600 hover:bg-emerald-700 text-white px-3 py-2 rounded-lg text-xs font-semibold transition-colors flex items-center gap-1.5 shadow-sm"
@@ -467,8 +503,10 @@ export default function AdminPanel({ onRefreshProyectos, user }) {
                                                     {esAdmin ? (
                                                         <select
                                                             value={u.rol}
+                                                            disabled={u.id === user?.id}
+                                                            title={u.id === user?.id ? 'No puedes cambiar tu propio rol' : 'Cambiar rol'}
                                                             onChange={(e) => handleCambiarRol(u.id, e.target.value)}
-                                                            className={`text-xs font-bold px-2.5 py-1.5 rounded-md border outline-none cursor-pointer ${u.rol === 'Administrador' ? 'bg-amber-50 text-amber-800 border-amber-300' :
+                                                            className={`text-xs font-bold px-2.5 py-1.5 rounded-md border outline-none disabled:opacity-60 disabled:cursor-not-allowed cursor-pointer ${u.rol === 'Administrador' ? 'bg-amber-50 text-amber-800 border-amber-300' :
                                                                 u.rol === 'Investigador' ? 'bg-purple-50 text-purple-800 border-purple-200' :
                                                                     'bg-blue-50 text-blue-800 border-blue-200'
                                                                 }`}
@@ -494,12 +532,16 @@ export default function AdminPanel({ onRefreshProyectos, user }) {
                                                         >
                                                             Editar Datos
                                                         </button>
-                                                        <button
-                                                            onClick={() => handleEliminarUsuario(u.id, u.nombre_completo)}
-                                                            className="text-xs text-red-600 hover:text-red-800 font-semibold px-2 py-1 rounded hover:bg-red-50 transition-colors"
-                                                        >
-                                                            Eliminar
-                                                        </button>
+                                                        {u.id !== user?.id ? (
+                                                            <button
+                                                                onClick={() => handleEliminarUsuario(u.id, u.nombre_completo)}
+                                                                className="text-xs text-red-600 hover:text-red-800 font-semibold px-2 py-1 rounded hover:bg-red-50 transition-colors"
+                                                            >
+                                                                Eliminar
+                                                            </button>
+                                                        ) : (
+                                                            <span className="text-[11px] font-semibold text-slate-400 px-2 py-1">Tu cuenta</span>
+                                                        )}
                                                     </td>
                                                 )}
                                             </tr>
@@ -577,7 +619,7 @@ export default function AdminPanel({ onRefreshProyectos, user }) {
                                                         </button>
                                                     )}
                                                     <button
-                                                        onClick={() => handleEliminarPostulacion(post.id)}
+                                                        onClick={() => handleEliminarPostulacion(post)}
                                                         className="text-xs bg-red-50 text-red-700 hover:bg-red-100 border border-red-200 px-2.5 py-1 rounded font-semibold ml-1"
                                                         title="Eliminar esta solicitud"
                                                     >

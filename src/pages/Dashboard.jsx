@@ -72,6 +72,7 @@ export default function Dashboard() {
     const [postulaciones, setPostulaciones] = useState([]);
     const [loadingPostulaciones, setLoadingPostulaciones] = useState(false);
     const [proyectoActualTit, setProyectoActualTit] = useState('');
+    const [proyectoActualInfo, setProyectoActualInfo] = useState(null);
 
     // Estados para Expediente del Residente (Visto por el Docente)
     const [isResidenteModalOpen, setIsResidenteModalOpen] = useState(false);
@@ -157,6 +158,7 @@ export default function Dashboard() {
 
     const handleCrearProyecto = async (e) => {
         e.preventDefault();
+        if (user?.rol !== 'Investigador' && user?.rol !== 'Administrador') return;
         if (nuevasCarreras.length === 0) { alert("Por favor selecciona al menos una carrera para el proyecto."); return; }
         setIsSubmitting(true);
         let finalUrl = '';
@@ -189,6 +191,7 @@ export default function Dashboard() {
     };
 
     const handleEliminar = async (id) => {
+        if (user?.rol !== 'Investigador' && user?.rol !== 'Administrador') return;
         if (!window.confirm("¿Estás seguro de que deseas eliminar este proyecto de forma permanente?")) return;
         const { data, error } = await supabase.from('proyectos').delete().eq('id', id).select();
         if (error) {
@@ -217,6 +220,7 @@ export default function Dashboard() {
 
     const handleActualizarProyecto = async (e) => {
         e.preventDefault();
+        if (user?.rol !== 'Investigador' && user?.rol !== 'Administrador') return;
         if (editCarreras.length === 0) { alert("Por favor selecciona al menos una carrera para el proyecto."); return; }
         setIsSubmitting(true);
         let finalUrl = editProtocoloUrl;
@@ -251,14 +255,37 @@ export default function Dashboard() {
     };
 
     const abrirModalPostulaciones = async (proyecto) => {
-        setProyectoActualTit(proyecto.titulo); setIsPostulacionesModalOpen(true); setLoadingPostulaciones(true);
+        setProyectoActualTit(proyecto.titulo);
+        setProyectoActualInfo({ id: proyecto.id, cupos_requeridos: proyecto.cupos_requeridos || 1 });
+        setIsPostulacionesModalOpen(true);
+        setLoadingPostulaciones(true);
         const { data, error } = await supabase.from('postulaciones').select('*, estudiante:usuarios!id_estudiante(nombre_completo, correo_institucional, telefono, semestre, habilidades, enlaces_profesionales)').eq('id_proyecto', proyecto.id).order('fecha_postulacion', { ascending: false });
         if (error) console.error("Error cargando postulaciones:", error); else setPostulaciones(data);
         setLoadingPostulaciones(false);
     };
 
     const cambiarEstadoPostulacion = async (postulacionId, nuevoEstado) => {
+        if (user?.rol !== 'Investigador' && user?.rol !== 'Administrador') return;
         const post = postulaciones.find(p => p.id === postulacionId);
+
+        if (nuevoEstado === 'Aceptado' && proyectoActualInfo?.id) {
+            const cuposMax = proyectoActualInfo.cupos_requeridos || 1;
+            const { count: aceptadosActuales, error: errCupos } = await supabase
+                .from('postulaciones')
+                .select('*', { count: 'exact', head: true })
+                .eq('id_proyecto', proyectoActualInfo.id)
+                .eq('estado', 'Aceptado');
+
+            if (errCupos) {
+                alert("Error al verificar los cupos disponibles del proyecto.");
+                return;
+            }
+            if ((aceptadosActuales || 0) >= cuposMax) {
+                alert(`⚠️ Cupo lleno: este proyecto solo admite ${cuposMax} alumno(s) y ya tiene ${aceptadosActuales} aceptado(s).`);
+                return;
+            }
+        }
+
         const { data, error } = await supabase.from('postulaciones').update({ estado: nuevoEstado }).eq('id', postulacionId).select();
         if (error) {
             alert("Error al actualizar el estado.");
@@ -731,8 +758,8 @@ export default function Dashboard() {
                                             Ver Detalle
                                         </Link>
 
-                                        {/* CONTROLES DISPONIBLES SÓLO SI ERES EL AUTOR O EL ADMIN EN MODO EDICIÓN GLOBAL */}
-                                        {(user?.id === proyecto.investigador_id || (user?.rol === 'Administrador' && modoEdicionGlobal)) && (
+                                        {/* CONTROLES DISPONIBLES SÓLO SI ERES EL AUTOR (INVESTIGADOR/ADMIN) O EL ADMIN EN MODO EDICIÓN GLOBAL */}
+                                        {((user?.rol === 'Investigador' && user?.id === proyecto.investigador_id) || (user?.rol === 'Administrador' && (user?.id === proyecto.investigador_id || modoEdicionGlobal))) && (
                                             <>
                                                 <span className="text-slate-300">|</span>
                                                 <button

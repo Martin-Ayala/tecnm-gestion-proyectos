@@ -16,7 +16,7 @@ const InfoBox = ({ titulo, texto }) => (
   </div>
 );
 
-const RenderizarEntregables = ({ lista, tituloLista, user, investigadorId, onCalificar, onEliminar }) => (
+const RenderizarEntregables = ({ lista, tituloLista, user, investigadorId, proyectoFinalizado, onCalificar, onEliminar }) => (
   <div className="mb-6">
     <h4 className="text-blue-400 font-bold mb-3 border-b border-slate-700 pb-1">{tituloLista}</h4>
     {lista.length === 0 ? (
@@ -29,6 +29,7 @@ const RenderizarEntregables = ({ lista, tituloLista, user, investigadorId, onCal
           const esDocente = user?.id === investigadorId || user?.rol === 'Administrador';
           const esDueno = user?.id === tarea.id_estudiante;
           const estaAprobado = tarea.estado === 'Aprobado';
+          const puedeEliminar = esDocente || (esDueno && !estaAprobado && !proyectoFinalizado);
 
           return (
             <div key={tarea.id} className="bg-slate-800 p-4 rounded-lg border border-slate-700 flex flex-col gap-3 transition-all hover:border-slate-500">
@@ -57,7 +58,7 @@ const RenderizarEntregables = ({ lista, tituloLista, user, investigadorId, onCal
                 </div>
                 <div className="flex items-center gap-3 self-start md:self-auto mt-2 md:mt-0">
                   <a href={tarea.archivo_adjunto_url} target="_blank" rel="noreferrer" className="bg-slate-700 hover:bg-slate-600 text-slate-200 px-3.5 py-1.5 rounded text-xs font-semibold transition-colors flex items-center gap-1.5 border border-slate-600 shadow-sm"><svg className="w-4 h-4 text-blue-400" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M10 6H6a2 2 0 00-2 2v10a2 2 0 002 2h10a2 2 0 002-2v-4M14 4h6m0 0v6m0-6L10 14"></path></svg>Ver Documento</a>
-                  {(esDueno || esDocente) && (
+                  {puedeEliminar && (
                     <button onClick={() => onEliminar(tarea)} className="text-slate-400 hover:text-red-400 p-1.5 rounded transition-colors" title="Eliminar archivo"><svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16"></path></svg></button>
                   )}
                 </div>
@@ -122,6 +123,16 @@ export default function ProyectoDetalle() {
     let activo = true;
 
     const fetchDatos = async () => {
+      const esPersonalGestion = user?.rol === 'Investigador' || user?.rol === 'Administrador';
+      const selectPostulaciones = esPersonalGestion
+        ? `postulaciones:postulaciones!id_proyecto(
+            id, estado, documento_carta_aceptacion_url,
+            estudiante:usuarios!id_estudiante(
+                id, nombre_completo, avatar_url, telefono, correo_institucional, semestre, habilidades, enlaces_profesionales, carrera, numero_control
+            )
+          )`
+        : `postulaciones:postulaciones!id_proyecto(id, estado)`;
+
       const { data: dataProyecto, error: errorProyecto } = await supabase
         .from('proyectos')
         .select(`
@@ -129,12 +140,7 @@ export default function ProyectoDetalle() {
             investigador:usuarios!investigador_id(
                 id, nombre_completo, avatar_url, correo_institucional, telefono, departamento, ubicacion_cubiculo, lineas_investigacion
             ),
-            postulaciones:postulaciones!id_proyecto(
-                id, estado, documento_carta_aceptacion_url,
-                estudiante:usuarios!id_estudiante(
-                    id, nombre_completo, avatar_url, telefono, correo_institucional, semestre, habilidades, enlaces_profesionales, carrera, numero_control
-                )
-            )
+            ${selectPostulaciones}
         `)
         .eq('id', id)
         .single();
@@ -150,9 +156,11 @@ export default function ProyectoDetalle() {
         setProyecto(dataProyecto);
         
         const aceptados = dataProyecto.postulaciones ? dataProyecto.postulaciones.filter(p => p.estado === 'Aceptado') : [];
-        setResidentesProyecto(aceptados);
+        setResidentesProyecto(esPersonalGestion ? aceptados : []);
         setAlumnosAceptados(aceptados.length);
       }
+
+      let estadoPostulacionActual = null;
 
       if (user?.rol === 'Estudiante') {
         const { data: dataPostulacion, error: errorPost } = await supabase
@@ -166,6 +174,7 @@ export default function ProyectoDetalle() {
         if (errorPost) console.error("Error al cargar postulación:", errorPost);
 
         if (dataPostulacion) {
+          estadoPostulacionActual = dataPostulacion.estado;
           setYaPostulado(dataPostulacion.estado); 
           setIdPostulacionExistente(dataPostulacion.id);
           setMensaje(dataPostulacion.mensaje_estudiante || '');
@@ -185,7 +194,14 @@ export default function ProyectoDetalle() {
         setCartaAceptacionUrl(null);
       }
 
-      if (user) {
+      const puedeVerEntregables =
+        !!user &&
+        !!dataProyecto &&
+        (user.rol === 'Administrador' ||
+          user.id === dataProyecto.investigador_id ||
+          estadoPostulacionActual === 'Aceptado');
+
+      if (puedeVerEntregables) {
         const { data: dataEntregables, error: errorEntregables } = await supabase
           .from('tareas_entregables')
           .select('*, estudiante:usuarios!id_estudiante(nombre_completo)')
@@ -264,6 +280,10 @@ export default function ProyectoDetalle() {
 
   const confirmarPostulacion = async (e) => {
     e.preventDefault();
+    if (proyecto?.estado?.toLowerCase() !== 'activo') {
+      alert("Este proyecto no acepta postulaciones actualmente.");
+      return;
+    }
     setPostulando(true);
     let urlFinalDocumento = kardexUrl.trim();
 
@@ -328,6 +348,10 @@ export default function ProyectoDetalle() {
 
   const handleSubirTarea = async (e) => {
     e.preventDefault();
+    if (proyecto?.estado?.toLowerCase() === 'finalizado') {
+      alert("Este proyecto ya finalizó y no admite nuevos entregables.");
+      return;
+    }
     setSubiendoTarea(true);
     let urlFinal;
     if (metodoSubida === 'archivo') {
@@ -379,6 +403,11 @@ export default function ProyectoDetalle() {
   };
 
   const handleEliminarTarea = async (tarea) => {
+    const esDocente = user?.id === proyecto?.investigador_id || user?.rol === 'Administrador';
+    if (!esDocente && (tarea.estado === 'Aprobado' || proyecto?.estado?.toLowerCase() === 'finalizado')) {
+      alert("Solo el docente o administrador puede eliminar un entregable aprobado o de un proyecto finalizado.");
+      return;
+    }
     if (!window.confirm(`¿Estás seguro de eliminar el entregable "${tarea.titulo_tarea}"? Esta acción no se puede deshacer.`)) return;
     const { data, error } = await supabase.from('tareas_entregables').delete().eq('id', tarea.id).select(); 
     if (error) { alert(`Error al eliminar el entregable: ${error.message}`); console.error(error); return; }
@@ -416,7 +445,9 @@ export default function ProyectoDetalle() {
   if (!proyecto) return <div className="min-h-screen flex justify-center items-center">Proyecto no encontrado.</div>;
 
   const esDocenteOAdmin = user?.id === proyecto.investigador_id || user?.rol === 'Administrador';
-  const gridClassNames = user?.rol === 'Estudiante' ? 'lg:col-span-2 space-y-6' : 'lg:col-span-3 space-y-6';
+  const proyectoActivo = proyecto.estado?.toLowerCase() === 'activo';
+  const proyectoFinalizado = proyecto.estado?.toLowerCase() === 'finalizado';
+  const gridClassNames = user?.rol === 'Estudiante' && !proyectoFinalizado ? 'lg:col-span-2 space-y-6' : 'lg:col-span-3 space-y-6';
 
   return (
     <div className="min-h-screen bg-slate-50 p-6 md:p-12 relative">
@@ -558,7 +589,7 @@ export default function ProyectoDetalle() {
                 </div>
                 
                 {/* Lado Derecho: Acciones del Estudiante */}
-                {user?.rol === 'Estudiante' && proyecto.estado?.toLowerCase() !== 'finalizado' && (
+                {user?.rol === 'Estudiante' && (
                   <div>
                     {yaPostulado === 'Aceptado' ? (
                       <div className="flex items-center gap-3 flex-wrap justify-end">
@@ -580,12 +611,12 @@ export default function ProyectoDetalle() {
                         )}
                       </div>
                     ) : yaPostulado === 'Rechazado' ? (
-                      <div className="flex items-center gap-3">
+                      <div className="flex items-center gap-3 flex-wrap justify-end">
                         <span className="bg-red-100 text-red-800 px-4 py-2 rounded-md font-semibold text-sm flex items-center gap-2 shadow-sm">
                           <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M6 18L18 6M6 6l12 12"></path></svg> 
                           Rechazado
                         </span>
-                        {alumnosAceptados < (proyecto.cupos_requeridos || 1) && (
+                        {proyectoActivo && alumnosAceptados < (proyecto.cupos_requeridos || 1) && (
                           <button onClick={() => setIsModalOpen(true)} className="bg-slate-800 hover:bg-slate-900 text-white px-4 py-2 rounded-md font-semibold text-sm transition-colors shadow-sm flex items-center gap-1.5">
                             🔄 Reintentar solicitud
                           </button>
@@ -593,6 +624,10 @@ export default function ProyectoDetalle() {
                       </div>
                     ) : yaPostulado === 'Pendiente' ? (
                       <span className="bg-amber-100 text-amber-800 px-4 py-2 rounded-md font-semibold flex items-center gap-2 shadow-sm"><svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z"></path></svg> En Revisión</span>
+                    ) : proyectoFinalizado ? (
+                      <span className="bg-blue-50 text-blue-700 px-4 py-2 rounded-md font-semibold text-sm border border-blue-200">🏁 Proyecto Finalizado</span>
+                    ) : !proyectoActivo ? (
+                      <span className="bg-slate-100 text-slate-600 px-4 py-2 rounded-md font-semibold text-sm border border-slate-200">🛠️ En preparación (postulaciones cerradas)</span>
                     ) : alumnosAceptados < (proyecto.cupos_requeridos || 1) ? (
                       <button onClick={() => setIsModalOpen(true)} className="bg-emerald-600 hover:bg-emerald-700 text-white px-6 py-2 rounded-md font-semibold transition-colors shadow-sm">Postularme a este proyecto</button>
                     ) : (
@@ -610,10 +645,16 @@ export default function ProyectoDetalle() {
           <div className="bg-slate-900 rounded-xl shadow-lg border border-slate-700 overflow-hidden">
             <div className="p-6 border-b border-slate-700 bg-slate-800">
               <h2 className="text-xl font-bold text-white flex items-center gap-2"><svg className="w-6 h-6 text-blue-400" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M19 11H5m14 0a2 2 0 012 2v6a2 2 0 01-2 2H5a2 2 0 01-2-2v-6a2 2 0 012-2m14 0V9a2 2 0 00-2-2M5 11V9a2 2 0 012-2h6a2 2 0 012 2v2M7 7h10"></path></svg> Espacio de Trabajo y Seguimiento</h2>
-              <p className="text-slate-400 text-sm mt-1">{user?.rol === 'Estudiante' ? "Consulta los avances del equipo y sube tus reportes oficiales o bitácoras." : "Revisa, retroalimenta y califica los avances y reportes de tus residentes."}</p>
+              <p className="text-slate-400 text-sm mt-1">
+                {user?.rol === 'Estudiante'
+                  ? (proyectoFinalizado
+                      ? "Este proyecto ha finalizado. Puedes consultar tus entregables y retroalimentación en modo de solo lectura."
+                      : "Consulta los avances del equipo y sube tus reportes oficiales o bitácoras.")
+                  : "Revisa, retroalimenta y califica los avances y reportes de tus residentes."}
+              </p>
             </div>
             <div className="p-6 grid grid-cols-1 lg:grid-cols-3 gap-8">
-              {user?.rol === 'Estudiante' && (
+              {user?.rol === 'Estudiante' && !proyectoFinalizado && (
                 <div className="lg:col-span-1 bg-slate-800 p-5 rounded-lg border border-slate-700 h-fit">
                   <h3 className="text-white font-semibold mb-4 border-b border-slate-700 pb-2">Subir Documento</h3>
                   <div className="flex bg-slate-900 p-1 rounded-lg mb-4 border border-slate-700"><button type="button" onClick={() => setMetodoSubida('archivo')} className={`flex-1 py-1.5 text-xs font-semibold rounded-md transition-colors ${metodoSubida === 'archivo' ? 'bg-blue-600 text-white shadow-sm' : 'text-slate-400 hover:text-white'}`}>📄 Archivo PDF</button><button type="button" onClick={() => setMetodoSubida('enlace')} className={`flex-1 py-1.5 text-xs font-semibold rounded-md transition-colors ${metodoSubida === 'enlace' ? 'bg-blue-600 text-white shadow-sm' : 'text-slate-400 hover:text-white'}`}>🔗 Enlace Externo</button></div>
@@ -626,8 +667,8 @@ export default function ProyectoDetalle() {
                 </div>
               )}
               <div className={gridClassNames}>
-                <RenderizarEntregables lista={entregables.filter(t => t.tipo_entregable === 'Reporte Preliminar' || t.tipo_entregable === 'Reporte Final')} tituloLista="📑 Reportes Oficiales Institucionales" user={user} investigadorId={proyecto.investigador_id} onCalificar={handleCalificarTarea} onEliminar={handleEliminarTarea} />
-                <RenderizarEntregables lista={entregables.filter(t => t.tipo_entregable === 'Avance Libre' || !t.tipo_entregable)} tituloLista="📝 Bitácora de Avances y Tareas" user={user} investigadorId={proyecto.investigador_id} onCalificar={handleCalificarTarea} onEliminar={handleEliminarTarea} />
+                <RenderizarEntregables lista={entregables.filter(t => t.tipo_entregable === 'Reporte Preliminar' || t.tipo_entregable === 'Reporte Final')} tituloLista="📑 Reportes Oficiales Institucionales" user={user} investigadorId={proyecto.investigador_id} proyectoFinalizado={proyectoFinalizado} onCalificar={handleCalificarTarea} onEliminar={handleEliminarTarea} />
+                <RenderizarEntregables lista={entregables.filter(t => t.tipo_entregable === 'Avance Libre' || !t.tipo_entregable)} tituloLista="📝 Bitácora de Avances y Tareas" user={user} investigadorId={proyecto.investigador_id} proyectoFinalizado={proyectoFinalizado} onCalificar={handleCalificarTarea} onEliminar={handleEliminarTarea} />
               </div>
             </div>
           </div>
