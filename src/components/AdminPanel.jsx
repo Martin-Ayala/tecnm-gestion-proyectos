@@ -163,6 +163,43 @@ export default function AdminPanel({ onRefreshProyectos, user }) {
         setGuardandoUsuario(false);
     };
 
+    // Aprobar o rechazar solicitud de cuenta de Investigador (SOLO ADMIN)
+    const handleEstadoCuenta = async (usuario, nuevoEstado) => {
+        if (!esAdmin || usuario.id === user?.id) return;
+
+        const { data, error } = await supabase
+            .from('usuarios')
+            .update({ estado_cuenta: nuevoEstado })
+            .eq('id', usuario.id)
+            .select();
+
+        if (error) {
+            alert(`Error al actualizar el estado de la cuenta: ${error.message}`);
+            return;
+        }
+
+        if (!data || data.length === 0) {
+            alert('⚠️ La base de datos bloqueó la actualización (RLS).');
+            return;
+        }
+
+        setUsuarios(usuarios.map(u => u.id === usuario.id ? { ...u, estado_cuenta: nuevoEstado } : u));
+
+        const mensajeNotif = nuevoEstado === 'Activo'
+            ? '[Administración] ¡Tu cuenta de Docente / Investigador ha sido aprobada! Ya puedes acceder y publicar proyectos.'
+            : '[Administración] Tu solicitud de registro como Docente / Investigador fue rechazada.';
+
+        await supabase.from('notificaciones').insert([{
+            usuario_id: usuario.id,
+            tipo: nuevoEstado === 'Activo' ? 'aceptado' : 'rechazado',
+            mensaje: mensajeNotif
+        }]);
+
+        alert(nuevoEstado === 'Activo'
+            ? `Cuenta de "${usuario.nombre_completo}" aprobada correctamente.`
+            : `Solicitud de "${usuario.nombre_completo}" marcada como rechazada.`);
+    };
+
     // Eliminar usuario de la tabla pública (SOLO ADMIN)
     const handleEliminarUsuario = async (usuarioId, nombre) => {
         if (!esAdmin) return;
@@ -291,6 +328,7 @@ export default function AdminPanel({ onRefreshProyectos, user }) {
         setEnviandoAviso(true);
 
         const destinatarios = usuarios.filter(u => {
+            if (u.estado_cuenta === 'Pendiente' || u.estado_cuenta === 'Rechazado') return false;
             if (destinoAviso === 'Todos') return true;
             return u.rol === destinoAviso;
         });
@@ -364,6 +402,8 @@ export default function AdminPanel({ onRefreshProyectos, user }) {
     const totalEstudiantes = usuarios.filter(u => u.rol === 'Estudiante').length;
     const totalInvestigadores = usuarios.filter(u => u.rol === 'Investigador').length;
     const totalSoporte = reportesSoporte.length;
+    const docentesPendientes = usuarios.filter(u => u.rol === 'Investigador' && u.estado_cuenta === 'Pendiente');
+    const docentesRechazados = usuarios.filter(u => u.rol === 'Investigador' && u.estado_cuenta === 'Rechazado');
 
     return (
         <div className="bg-white rounded-xl border border-slate-200 shadow-sm overflow-hidden mb-12">
@@ -417,6 +457,13 @@ export default function AdminPanel({ onRefreshProyectos, user }) {
 
                 {esAdmin && (
                     <>
+                        <button
+                            onClick={() => setTabActiva('aprobaciones')}
+                            className={`py-3.5 text-sm font-semibold border-b-2 transition-colors whitespace-nowrap flex items-center gap-1.5 ${tabActiva === 'aprobaciones' ? 'border-purple-600 text-purple-700' : 'border-transparent text-slate-500 hover:text-slate-800'}`}
+                        >
+                            ⏳ Aprobación Docentes
+                            {docentesPendientes.length > 0 && <span className="bg-red-500 text-white px-1.5 py-0.5 rounded-full text-[10px] font-bold">{docentesPendientes.length}</span>}
+                        </button>
                         <button
                             onClick={() => setTabActiva('soporte')}
                             className={`py-3.5 text-sm font-semibold border-b-2 transition-colors whitespace-nowrap flex items-center gap-1.5 ${tabActiva === 'soporte' ? 'border-amber-500 text-amber-600' : 'border-transparent text-slate-500 hover:text-slate-800'}`}
@@ -500,29 +547,41 @@ export default function AdminPanel({ onRefreshProyectos, user }) {
                                                     {u.telefono || 'No registrado'}
                                                 </td>
                                                 <td className="p-3.5">
-                                                    {esAdmin ? (
-                                                        <select
-                                                            value={u.rol}
-                                                            disabled={u.id === user?.id}
-                                                            title={u.id === user?.id ? 'No puedes cambiar tu propio rol' : 'Cambiar rol'}
-                                                            onChange={(e) => handleCambiarRol(u.id, e.target.value)}
-                                                            className={`text-xs font-bold px-2.5 py-1.5 rounded-md border outline-none disabled:opacity-60 disabled:cursor-not-allowed cursor-pointer ${u.rol === 'Administrador' ? 'bg-amber-50 text-amber-800 border-amber-300' :
+                                                    <div className="flex flex-wrap items-center gap-1.5">
+                                                        {esAdmin ? (
+                                                            <select
+                                                                value={u.rol}
+                                                                disabled={u.id === user?.id}
+                                                                title={u.id === user?.id ? 'No puedes cambiar tu propio rol' : 'Cambiar rol'}
+                                                                onChange={(e) => handleCambiarRol(u.id, e.target.value)}
+                                                                className={`text-xs font-bold px-2.5 py-1.5 rounded-md border outline-none disabled:opacity-60 disabled:cursor-not-allowed cursor-pointer ${u.rol === 'Administrador' ? 'bg-amber-50 text-amber-800 border-amber-300' :
+                                                                    u.rol === 'Investigador' ? 'bg-purple-50 text-purple-800 border-purple-200' :
+                                                                        'bg-blue-50 text-blue-800 border-blue-200'
+                                                                    }`}
+                                                            >
+                                                                <option value="Estudiante">Estudiante</option>
+                                                                <option value="Investigador">Investigador</option>
+                                                                <option value="Administrador">Administrador</option>
+                                                            </select>
+                                                        ) : (
+                                                            <span className={`text-xs font-bold px-2.5 py-1.5 rounded-md border ${u.rol === 'Administrador' ? 'bg-amber-50 text-amber-800 border-amber-300' :
                                                                 u.rol === 'Investigador' ? 'bg-purple-50 text-purple-800 border-purple-200' :
                                                                     'bg-blue-50 text-blue-800 border-blue-200'
-                                                                }`}
-                                                        >
-                                                            <option value="Estudiante">Estudiante</option>
-                                                            <option value="Investigador">Investigador</option>
-                                                            <option value="Administrador">Administrador</option>
-                                                        </select>
-                                                    ) : (
-                                                        <span className={`text-xs font-bold px-2.5 py-1.5 rounded-md border ${u.rol === 'Administrador' ? 'bg-amber-50 text-amber-800 border-amber-300' :
-                                                            u.rol === 'Investigador' ? 'bg-purple-50 text-purple-800 border-purple-200' :
-                                                                'bg-blue-50 text-blue-800 border-blue-200'
-                                                            }`}>
-                                                            {u.rol}
-                                                        </span>
-                                                    )}
+                                                                }`}>
+                                                                {u.rol}
+                                                            </span>
+                                                        )}
+                                                        {u.estado_cuenta === 'Pendiente' && (
+                                                            <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-amber-100 text-amber-800 border border-amber-200">
+                                                                Pendiente
+                                                            </span>
+                                                        )}
+                                                        {u.estado_cuenta === 'Rechazado' && (
+                                                            <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-red-100 text-red-700 border border-red-200">
+                                                                Rechazado
+                                                            </span>
+                                                        )}
+                                                    </div>
                                                 </td>
                                                 {esAdmin && (
                                                     <td className="p-3.5 text-right space-x-2">
@@ -630,6 +689,97 @@ export default function AdminPanel({ onRefreshProyectos, user }) {
                                         ))}
                                     </tbody>
                                 </table>
+                            </div>
+                        )}
+                    </div>
+                )}
+
+                {/* PESTAÑA: APROBACIÓN DE DOCENTES / INVESTIGADORES (SOLO ADMIN) */}
+                {esAdmin && tabActiva === 'aprobaciones' && (
+                    <div className="space-y-6">
+                        <div>
+                            <h4 className="font-bold text-slate-800">Solicitudes de Registro de Docentes / Investigadores</h4>
+                            <p className="text-sm text-slate-500">Aprueba o rechaza las nuevas cuentas de docentes antes de habilitar su acceso al sistema.</p>
+                        </div>
+
+                        {loadingUsuarios ? (
+                            <p className="text-center py-8 text-slate-500 text-sm">Cargando solicitudes...</p>
+                        ) : docentesPendientes.length === 0 ? (
+                            <div className="text-center py-8 bg-slate-50 rounded-lg border border-slate-200">
+                                <p className="text-3xl mb-2">✅</p>
+                                <p className="text-slate-500 font-medium">No hay docentes pendientes de aprobación.</p>
+                            </div>
+                        ) : (
+                            <div className="space-y-4">
+                                {docentesPendientes.map((docente) => (
+                                    <div key={docente.id} className="bg-purple-50/70 border border-purple-200 p-5 rounded-lg flex flex-col md:flex-row justify-between items-start md:items-center gap-4">
+                                        <div className="flex-1">
+                                            <div className="flex items-center gap-2 mb-1.5 flex-wrap">
+                                                <span className="bg-purple-600 text-white text-[10px] font-bold px-2 py-0.5 rounded uppercase tracking-wider">Pendiente</span>
+                                                <span className="text-xs text-slate-500">
+                                                    Registrado: {docente.fecha_registro ? new Date(docente.fecha_registro).toLocaleDateString('es-MX') : 'Reciente'}
+                                                </span>
+                                            </div>
+                                            <p className="text-slate-800 font-bold text-base">
+                                                {docente.grado_academico ? `${docente.grado_academico} ` : ''}{docente.nombre_completo}
+                                            </p>
+                                            <p className="text-xs text-slate-600 mt-0.5">
+                                                📧 {docente.correo_institucional} {docente.telefono ? `• 📱 ${docente.telefono}` : ''}
+                                            </p>
+                                        </div>
+                                        <div className="flex items-center gap-2 flex-wrap">
+                                            <button
+                                                onClick={() => handleEstadoCuenta(docente, 'Activo')}
+                                                className="bg-emerald-600 hover:bg-emerald-700 text-white px-4 py-2 rounded-lg text-xs font-bold shadow-sm transition-colors"
+                                            >
+                                                ✅ Aprobar Acceso
+                                            </button>
+                                            <button
+                                                onClick={() => handleEstadoCuenta(docente, 'Rechazado')}
+                                                className="bg-amber-50 hover:bg-amber-100 text-amber-800 border border-amber-300 px-3.5 py-2 rounded-lg text-xs font-bold transition-colors"
+                                            >
+                                                ❌ Rechazar
+                                            </button>
+                                            <button
+                                                onClick={() => handleEliminarUsuario(docente.id, docente.nombre_completo)}
+                                                className="bg-red-50 hover:bg-red-100 text-red-700 border border-red-200 px-3 py-2 rounded-lg text-xs font-bold transition-colors"
+                                                title="Eliminar cuenta"
+                                            >
+                                                🗑️
+                                            </button>
+                                        </div>
+                                    </div>
+                                ))}
+                            </div>
+                        )}
+
+                        {docentesRechazados.length > 0 && (
+                            <div className="pt-4 border-t border-slate-200 space-y-3">
+                                <h5 className="text-xs font-bold text-slate-500 uppercase tracking-wider">Solicitudes Rechazadas ({docentesRechazados.length})</h5>
+                                {docentesRechazados.map((docente) => (
+                                    <div key={docente.id} className="bg-slate-50 border border-slate-200 p-4 rounded-lg flex flex-col sm:flex-row justify-between items-start sm:items-center gap-3">
+                                        <div>
+                                            <p className="text-slate-700 font-semibold text-sm">
+                                                {docente.grado_academico ? `${docente.grado_academico} ` : ''}{docente.nombre_completo}
+                                            </p>
+                                            <p className="text-xs text-slate-500">{docente.correo_institucional}</p>
+                                        </div>
+                                        <div className="flex items-center gap-2">
+                                            <button
+                                                onClick={() => handleEstadoCuenta(docente, 'Activo')}
+                                                className="bg-white hover:bg-emerald-50 text-emerald-700 border border-emerald-200 px-3 py-1.5 rounded-lg text-xs font-bold transition-colors"
+                                            >
+                                                🔄 Aprobar ahora
+                                            </button>
+                                            <button
+                                                onClick={() => handleEliminarUsuario(docente.id, docente.nombre_completo)}
+                                                className="bg-red-50 hover:bg-red-100 text-red-700 border border-red-200 px-3 py-1.5 rounded-lg text-xs font-bold transition-colors"
+                                            >
+                                                Eliminar
+                                            </button>
+                                        </div>
+                                    </div>
+                                ))}
                             </div>
                         )}
                     </div>

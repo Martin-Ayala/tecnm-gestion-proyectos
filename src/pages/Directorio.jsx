@@ -30,6 +30,7 @@ export default function Directorio() {
     }, []);
 
     const usuariosFiltrados = usuarios.filter((u) => {
+        if (u.estado_cuenta === 'Pendiente' || u.estado_cuenta === 'Rechazado') return false;
         const txt = busqueda.toLowerCase();
         const coincideTexto = 
             u.nombre_completo?.toLowerCase().includes(txt) || 

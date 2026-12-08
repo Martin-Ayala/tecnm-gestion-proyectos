@@ -68,6 +68,7 @@ export default function Login() {
             id: data.user.id,
             nombre_completo: nombreCompleto,
             rol: rol,
+            estado_cuenta: rol === 'Investigador' ? 'Pendiente' : 'Activo',
             correo_institucional: email,
             institucion_plantel: 'TecNM Campus Felipe Carrillo Puerto',
             telefono: telefono || null
@@ -83,6 +84,23 @@ export default function Login() {
 
           const { error: dbError } = await supabase.from('usuarios').insert([usuarioData]);
           if (dbError) throw dbError;
+
+          // Notificar a los administradores si se registró un docente pendiente de aprobación
+          if (rol === 'Investigador') {
+            const { data: admins } = await supabase
+              .from('usuarios')
+              .select('id')
+              .eq('rol', 'Administrador');
+
+            if (admins && admins.length > 0) {
+              const avisos = admins.map(admin => ({
+                usuario_id: admin.id,
+                tipo: 'aprobacion_docente',
+                mensaje: `Nuevo docente registrado pendiente de aprobación: ${gradoAcademico} ${nombreCompleto} (${email}).`
+              }));
+              await supabase.from('notificaciones').insert(avisos);
+            }
+          }
         }
 
         if (data?.session) {
@@ -199,34 +217,39 @@ export default function Login() {
 
               {/* CAMPOS DINÁMICOS DOCENTE */}
               {rol === 'Investigador' && (
-                <div className="grid grid-cols-2 gap-4">
-                  <div>
-                    <label className="block text-sm font-medium text-slate-700 mb-1">Grado Académico</label>
-                    <select 
-                      value={gradoAcademico}
-                      onChange={(e) => setGradoAcademico(e.target.value)}
-                      className="w-full bg-slate-50 border border-slate-300 rounded-lg px-4 py-2.5 text-slate-800 focus:outline-none focus:border-blue-500 focus:ring-2 focus:ring-blue-100 transition-all"
-                    >
-                      <option value="Ing.">Ingeniero (Ing.)</option>
-                      <option value="Lic.">Licenciado (Lic.)</option>
-                      <option value="Mtro.">Maestro (Mtro.)</option>
-                      <option value="Mtra.">Maestra (Mtra.)</option>
-                      <option value="Dr.">Doctor (Dr.)</option>
-                      <option value="Dra.">Doctora (Dra.)</option>
-                    </select>
+                <>
+                  <div className="bg-amber-50 border border-amber-200 text-amber-800 text-xs rounded-lg p-3 leading-relaxed">
+                    <strong>Nota:</strong> Las cuentas de <b>Docente / Investigador</b> requieren aprobación de un Administrador antes de habilitar el acceso al sistema.
                   </div>
-                  <div>
-                    <label className="block text-sm font-medium text-slate-700 mb-1">Teléfono</label>
-                    <input 
-                      type="tel" 
-                      required
-                      value={telefono}
-                      onChange={(e) => setTelefono(e.target.value)}
-                      className="w-full bg-slate-50 border border-slate-300 rounded-lg px-4 py-2.5 text-slate-800 focus:outline-none focus:border-blue-500 focus:ring-2 focus:ring-blue-100 transition-all"
-                      placeholder="10 dígitos"
-                    />
+                  <div className="grid grid-cols-2 gap-4">
+                    <div>
+                      <label className="block text-sm font-medium text-slate-700 mb-1">Grado Académico</label>
+                      <select 
+                        value={gradoAcademico}
+                        onChange={(e) => setGradoAcademico(e.target.value)}
+                        className="w-full bg-slate-50 border border-slate-300 rounded-lg px-4 py-2.5 text-slate-800 focus:outline-none focus:border-blue-500 focus:ring-2 focus:ring-blue-100 transition-all"
+                      >
+                        <option value="Ing.">Ingeniero (Ing.)</option>
+                        <option value="Lic.">Licenciado (Lic.)</option>
+                        <option value="Mtro.">Maestro (Mtro.)</option>
+                        <option value="Mtra.">Maestra (Mtra.)</option>
+                        <option value="Dr.">Doctor (Dr.)</option>
+                        <option value="Dra.">Doctora (Dra.)</option>
+                      </select>
+                    </div>
+                    <div>
+                      <label className="block text-sm font-medium text-slate-700 mb-1">Teléfono</label>
+                      <input 
+                        type="tel" 
+                        required
+                        value={telefono}
+                        onChange={(e) => setTelefono(e.target.value)}
+                        className="w-full bg-slate-50 border border-slate-300 rounded-lg px-4 py-2.5 text-slate-800 focus:outline-none focus:border-blue-500 focus:ring-2 focus:ring-blue-100 transition-all"
+                        placeholder="10 dígitos"
+                      />
+                    </div>
                   </div>
-                </div>
+                </>
               )}
             </div>
           )}
