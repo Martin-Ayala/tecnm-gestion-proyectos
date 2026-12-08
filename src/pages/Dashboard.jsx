@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { useAuth } from '../context/AuthContext';
+import { useToast } from '../context/ToastContext';
 import { supabase } from '../lib/supabase';
 import { validarArchivoPDF } from '../lib/fileValidation';
 import { PieChart, Pie, Cell, BarChart, Bar, XAxis, YAxis, Tooltip, Legend, ResponsiveContainer, CartesianGrid } from 'recharts';
@@ -19,6 +20,7 @@ const OPCIONES_MODALIDAD = ["Presencial", "Híbrida", "Virtual"];
 
 export default function Dashboard() {
     const { user } = useAuth();
+    const toast = useToast();
 
     const [loadingDatos, setLoadingDatos] = useState(true);
     const [refresh, setRefresh] = useState(0);
@@ -160,17 +162,17 @@ export default function Dashboard() {
     const handleCrearProyecto = async (e) => {
         e.preventDefault();
         if (user?.rol !== 'Investigador' && user?.rol !== 'Administrador') return;
-        if (nuevasCarreras.length === 0) { alert("Por favor selecciona al menos una carrera para el proyecto."); return; }
+        if (nuevasCarreras.length === 0) { toast.warning("Por favor selecciona al menos una carrera para el proyecto."); return; }
         setIsSubmitting(true);
         let finalUrl = '';
 
         if (protocoloFile) {
             const errorArchivo = validarArchivoPDF(protocoloFile);
-            if (errorArchivo) { alert(errorArchivo); setIsSubmitting(false); return; }
+            if (errorArchivo) { toast.warning(errorArchivo); setIsSubmitting(false); return; }
             const ext = protocoloFile.name.split('.').pop();
             const fileName = `protocolo_${Date.now()}_${user.id}.${ext}`;
             const { error: uploadError } = await supabase.storage.from('documentos').upload(`protocolos/${fileName}`, protocoloFile);
-            if (uploadError) { alert("Error al subir protocolo: " + uploadError.message); setIsSubmitting(false); return; }
+            if (uploadError) { toast.error("Error al subir protocolo: " + uploadError.message); setIsSubmitting(false); return; }
             const { data: urlData } = supabase.storage.from('documentos').getPublicUrl(`protocolos/${fileName}`);
             finalUrl = urlData.publicUrl;
         } else if (protocoloUrl) {
@@ -187,7 +189,8 @@ export default function Dashboard() {
             pre_requisitos: nuevoObjetivosEspecificos, requisitos: nuevaDelimitacion
         }]);
 
-        if (error) { alert(`Error al crear: ${error.message}`); } else {
+        if (error) { toast.error(`Error al crear: ${error.message}`); } else {
+            toast.success("Proyecto publicado correctamente.");
             setIsModalOpen(false); setNuevoTitulo(''); setNuevoPlanteamiento(''); setNuevoObjetivoGeneral(''); setNuevoObjetivosEspecificos(''); setNuevaDelimitacion(''); setCuposRequeridos(1); setNuevaModalidad('Presencial'); setNuevasCarreras([LISTA_CARRERAS[0]]); setProtocoloFile(null); setProtocoloUrl(''); setRefresh(prev => prev + 1);
         }
         setIsSubmitting(false);
@@ -198,11 +201,11 @@ export default function Dashboard() {
         if (!window.confirm("¿Estás seguro de que deseas eliminar este proyecto de forma permanente?")) return;
         const { data, error } = await supabase.from('proyectos').delete().eq('id', id).select();
         if (error) {
-            alert(`Error al intentar eliminar el proyecto: ${error.message}`);
+            toast.error(`Error al intentar eliminar el proyecto: ${error.message}`);
             return;
         }
         if (!data || data.length === 0) {
-            alert("⚠️ La base de datos bloqueó la eliminación (0 filas afectadas). Verifica los permisos RLS en Supabase.");
+            toast.error("La base de datos bloqueó la eliminación (0 filas afectadas). Verifica los permisos RLS.");
             return;
         }
         const protocoloEliminado = data[0]?.documento_protocolo_url;
@@ -212,6 +215,7 @@ export default function Dashboard() {
             const { error: errStorage } = await supabase.storage.from('documentos').remove([`protocolos/${nombreArchivo}`]);
             if (errStorage) console.error("Error al borrar protocolo de Storage:", errStorage);
         }
+        toast.success("Proyecto eliminado.");
         setRefresh(prev => prev + 1);
     };
 
@@ -224,17 +228,17 @@ export default function Dashboard() {
     const handleActualizarProyecto = async (e) => {
         e.preventDefault();
         if (user?.rol !== 'Investigador' && user?.rol !== 'Administrador') return;
-        if (editCarreras.length === 0) { alert("Por favor selecciona al menos una carrera para el proyecto."); return; }
+        if (editCarreras.length === 0) { toast.warning("Por favor selecciona al menos una carrera para el proyecto."); return; }
         setIsSubmitting(true);
         let finalUrl = editProtocoloUrl;
 
         if (editProtocoloFile) {
             const errorArchivo = validarArchivoPDF(editProtocoloFile);
-            if (errorArchivo) { alert(errorArchivo); setIsSubmitting(false); return; }
+            if (errorArchivo) { toast.warning(errorArchivo); setIsSubmitting(false); return; }
             const ext = editProtocoloFile.name.split('.').pop();
             const fileName = `protocolo_${Date.now()}_${user.id}.${ext}`;
             const { error: uploadError } = await supabase.storage.from('documentos').upload(`protocolos/${fileName}`, editProtocoloFile);
-            if (uploadError) { alert("Error al subir protocolo: " + uploadError.message); setIsSubmitting(false); return; }
+            if (uploadError) { toast.error("Error al subir protocolo: " + uploadError.message); setIsSubmitting(false); return; }
             const { data: urlData } = supabase.storage.from('documentos').getPublicUrl(`protocolos/${fileName}`);
             finalUrl = urlData.publicUrl;
         }
@@ -249,10 +253,11 @@ export default function Dashboard() {
         }).eq('id', proyectoEditando).select();
 
         if (error) {
-            alert(`Error al guardar los cambios: ${error.message}`);
+            toast.error(`Error al guardar los cambios: ${error.message}`);
         } else if (!data || data.length === 0) {
-            alert("⚠️ La base de datos bloqueó la actualización (0 filas afectadas). Verifica los permisos RLS en Supabase.");
+            toast.error("La base de datos bloqueó la actualización (0 filas afectadas). Verifica los permisos RLS.");
         } else {
+            toast.success("Proyecto actualizado correctamente.");
             setIsEditModalOpen(false);
             setRefresh(prev => prev + 1);
         }
@@ -282,26 +287,27 @@ export default function Dashboard() {
                 .eq('estado', 'Aceptado');
 
             if (errCupos) {
-                alert("Error al verificar los cupos disponibles del proyecto.");
+                toast.error("Error al verificar los cupos disponibles del proyecto.");
                 return;
             }
             if ((aceptadosActuales || 0) >= cuposMax) {
-                alert(`⚠️ Cupo lleno: este proyecto solo admite ${cuposMax} alumno(s) y ya tiene ${aceptadosActuales} aceptado(s).`);
+                toast.warning(`Cupo lleno: este proyecto solo admite ${cuposMax} alumno(s) y ya tiene ${aceptadosActuales} aceptado(s).`);
                 return;
             }
         }
 
         const { data, error } = await supabase.from('postulaciones').update({ estado: nuevoEstado }).eq('id', postulacionId).select();
         if (error) {
-            alert("Error al actualizar el estado.");
+            toast.error(error.message || "Error al actualizar el estado.");
             return;
         }
         if (!data || data.length === 0) {
-            alert("⚠️ La base de datos bloqueó la acción (0 filas afectadas). Verifica los permisos RLS de 'postulaciones' en Supabase.");
+            toast.error("La base de datos bloqueó la acción (0 filas afectadas). Verifica los permisos RLS.");
             return;
         }
         setPostulaciones(postulaciones.map(p => p.id === postulacionId ? { ...p, estado: nuevoEstado } : p));
         setRefresh(prev => prev + 1);
+        toast.success(`Postulación marcada como ${nuevoEstado}.`);
         if (post?.id_estudiante) {
             await supabase.from('notificaciones').insert([{ usuario_id: post.id_estudiante, tipo: nuevoEstado.toLowerCase(), mensaje: `Tu postulación al proyecto "${proyectoActualTit}" ha sido ${nuevoEstado.toLowerCase()}.` }]);
         }

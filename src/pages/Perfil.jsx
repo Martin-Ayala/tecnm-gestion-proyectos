@@ -1,5 +1,6 @@
 import { useState, useEffect } from 'react';
 import { useAuth } from '../context/AuthContext';
+import { useToast } from '../context/ToastContext';
 import { supabase } from '../lib/supabase';
 import { Link } from 'react-router-dom';
 
@@ -51,6 +52,7 @@ const comprimirImagen = (archivo, anchoMax = 400, altoMax = 400, calidad = 0.8) 
 
 export default function Perfil() {
     const { user, refreshUser } = useAuth();
+    const toast = useToast();
     const [perfil, setPerfil] = useState(null);
     const [loading, setLoading] = useState(true);
 
@@ -228,7 +230,7 @@ export default function Perfil() {
             const fileOriginal = e.target.files[0];
 
             if (!fileOriginal.type.startsWith('image/')) {
-                alert("Por favor selecciona un archivo de imagen válido (JPG, PNG, WebP).");
+                toast.warning("Por favor selecciona un archivo de imagen válido (JPG, PNG, WebP).");
                 setSubiendoAvatar(false);
                 return;
             }
@@ -274,10 +276,10 @@ export default function Perfil() {
 
             setAvatarUrl(publicUrlConCacheBuster);
             await refreshUser();
-            alert('¡Foto de perfil actualizada con éxito!');
+            toast.success('¡Foto de perfil actualizada con éxito!');
 
         } catch (error) {
-            alert('Error al procesar o subir la imagen: ' + error.message);
+            toast.error('Error al procesar o subir la imagen: ' + error.message);
         } finally {
             setSubiendoAvatar(false);
         }
@@ -293,12 +295,12 @@ export default function Perfil() {
             .select();
 
         if (error) {
-            alert('Error al guardar datos de contacto: ' + error.message);
+            toast.error('Error al guardar datos de contacto: ' + error.message);
         } else if (!data || data.length === 0) {
-            alert('⚠️ La base de datos bloqueó la actualización (RLS).');
+            toast.error('La base de datos bloqueó la actualización (RLS).');
         } else {
             await refreshUser();
-            alert('Datos de contacto actualizados correctamente.');
+            toast.success('Datos de contacto actualizados correctamente.');
         }
         setGuardandoInfo(false);
     };
@@ -307,7 +309,7 @@ export default function Perfil() {
         e.preventDefault();
 
         if (!perfil) {
-            alert("El perfil no está cargado completamente.");
+            toast.warning("El perfil no está cargado completamente.");
             return;
         }
 
@@ -336,12 +338,12 @@ export default function Perfil() {
             .select();
 
         if (error) {
-            alert('Error al actualizar tu perfil: ' + error.message);
+            toast.error('Error al actualizar tu perfil: ' + error.message);
         } else if (!data || data.length === 0) {
-            alert('⚠️ La base de datos bloqueó la actualización (RLS).');
+            toast.error('La base de datos bloqueó la actualización (RLS).');
         } else {
             await refreshUser();
-            alert('¡Perfil profesional actualizado con éxito!');
+            toast.success('¡Perfil profesional actualizado con éxito!');
         }
         setGuardandoPerfilRoles(false);
     };
@@ -359,9 +361,9 @@ export default function Perfil() {
             .select();
 
         if (error) {
-            alert('Error al modificar los datos: ' + error.message);
+            toast.error('Error al modificar los datos: ' + error.message);
         } else if (!data || data.length === 0) {
-            alert('⚠️ La base de datos bloqueó la actualización (RLS).');
+            toast.error('La base de datos bloqueó la actualización (RLS).');
         } else {
             setPerfil(prev => ({
                 ...prev,
@@ -371,7 +373,7 @@ export default function Perfil() {
             }));
             await refreshUser();
             setModoAdminEdicion(false);
-            alert('Perfil administrativo actualizado con éxito.');
+            toast.success('Perfil administrativo actualizado con éxito.');
         }
         setGuardandoAdminInfo(false);
     };
@@ -401,14 +403,14 @@ export default function Perfil() {
             }]);
 
             if (error) {
-                alert('Hubo un error al enviar el reporte.');
+                toast.error('Hubo un error al enviar el reporte.');
             } else {
-                alert('Solicitud enviada correctamente a Servicios Escolares/Administrador.');
+                toast.success('Solicitud enviada correctamente a Servicios Escolares/Administrador.');
                 setIsReporteModalOpen(false);
                 setMensajeReporte('');
             }
         } else {
-            alert('No se encontró a un administrador en el sistema para recibir el reporte.');
+            toast.warning('No se encontró a un administrador en el sistema para recibir el reporte.');
         }
         setEnviandoReporte(false);
     };
@@ -416,11 +418,11 @@ export default function Perfil() {
     const handleCambiarPassword = async (e) => {
         e.preventDefault();
         if (newPassword !== confirmPassword) {
-            alert('Las contraseñas no coinciden.');
+            toast.warning('Las contraseñas no coinciden.');
             return;
         }
         if (newPassword.length < 6) {
-            alert('La contraseña debe tener al menos 6 caracteres.');
+            toast.warning('La contraseña debe tener al menos 6 caracteres.');
             return;
         }
 
@@ -430,9 +432,9 @@ export default function Perfil() {
         });
 
         if (error) {
-            alert('Error al actualizar contraseña: ' + error.message);
+            toast.error('Error al actualizar contraseña: ' + error.message);
         } else {
-            alert('¡Contraseña actualizada con éxito!');
+            toast.success('¡Contraseña actualizada con éxito!');
             setNewPassword('');
             setConfirmPassword('');
         }

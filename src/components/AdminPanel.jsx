@@ -1,7 +1,9 @@
 import { useState, useEffect } from 'react';
 import { supabase } from '../lib/supabase';
+import { useToast } from '../context/ToastContext';
 
 export default function AdminPanel({ onRefreshProyectos, user }) {
+    const toast = useToast();
     const [tabActiva, setTabActiva] = useState('usuarios');
 
     // Estados para Usuarios
@@ -98,7 +100,7 @@ export default function AdminPanel({ onRefreshProyectos, user }) {
     const handleCambiarRol = async (usuarioId, nuevoRol) => {
         if (!esAdmin) return;
         if (usuarioId === user?.id) {
-            alert('No puedes cambiar tu propio rol de Administrador.');
+            toast.warning('No puedes cambiar tu propio rol de Administrador.');
             return;
         }
         const { data, error } = await supabase
@@ -108,17 +110,17 @@ export default function AdminPanel({ onRefreshProyectos, user }) {
             .select();
 
         if (error) {
-            alert(`Error al cambiar el rol: ${error.message}`);
+            toast.error(`Error al cambiar el rol: ${error.message}`);
             return;
         }
 
         if (!data || data.length === 0) {
-            alert('La base de datos bloqueó la actualización. Ejecuta el script SQL en Supabase para otorgar permisos.');
+            toast.error('La base de datos bloqueó la actualización (RLS).');
             return;
         }
 
         setUsuarios(usuarios.map(u => u.id === usuarioId ? { ...u, rol: nuevoRol } : u));
-        alert(`Rol actualizado exitosamente a "${nuevoRol}".`);
+        toast.success(`Rol actualizado exitosamente a "${nuevoRol}".`);
     };
 
     // Editar Datos Básicos de Usuario (SOLO ADMIN)
@@ -147,9 +149,9 @@ export default function AdminPanel({ onRefreshProyectos, user }) {
             .select();
 
         if (error) {
-            alert(`Error al actualizar usuario: ${error.message}`);
+            toast.error(`Error al actualizar usuario: ${error.message}`);
         } else if (!data || data.length === 0) {
-            alert('⚠️ La base de datos bloqueó la actualización (0 filas afectadas). Verifica los permisos RLS en Supabase.');
+            toast.error('La base de datos bloqueó la actualización (0 filas afectadas).');
         } else {
             setUsuarios(usuarios.map(u => u.id === usuarioEditando ? {
                 ...u,
@@ -157,7 +159,7 @@ export default function AdminPanel({ onRefreshProyectos, user }) {
                 numero_control: editControl,
                 carrera: editCarrera
             } : u));
-            alert('Datos del usuario actualizados correctamente.');
+            toast.success('Datos del usuario actualizados correctamente.');
             setIsEditUserModalOpen(false);
         }
         setGuardandoUsuario(false);
@@ -174,12 +176,12 @@ export default function AdminPanel({ onRefreshProyectos, user }) {
             .select();
 
         if (error) {
-            alert(`Error al actualizar el estado de la cuenta: ${error.message}`);
+            toast.error(`Error al actualizar el estado de la cuenta: ${error.message}`);
             return;
         }
 
         if (!data || data.length === 0) {
-            alert('⚠️ La base de datos bloqueó la actualización (RLS).');
+            toast.error('La base de datos bloqueó la actualización (RLS).');
             return;
         }
 
@@ -195,7 +197,7 @@ export default function AdminPanel({ onRefreshProyectos, user }) {
             mensaje: mensajeNotif
         }]);
 
-        alert(nuevoEstado === 'Activo'
+        toast.success(nuevoEstado === 'Activo'
             ? `Cuenta de "${usuario.nombre_completo}" aprobada correctamente.`
             : `Solicitud de "${usuario.nombre_completo}" marcada como rechazada.`);
     };
@@ -204,7 +206,7 @@ export default function AdminPanel({ onRefreshProyectos, user }) {
     const handleEliminarUsuario = async (usuarioId, nombre) => {
         if (!esAdmin) return;
         if (usuarioId === user?.id) {
-            alert('No puedes eliminar tu propia cuenta de Administrador.');
+            toast.warning('No puedes eliminar tu propia cuenta de Administrador.');
             return;
         }
         if (!window.confirm(`¿Estás seguro de eliminar a "${nombre}" del sistema? Esta acción borrará su cuenta de acceso, proyectos y postulaciones asociadas.`)) return;
@@ -221,18 +223,18 @@ export default function AdminPanel({ onRefreshProyectos, user }) {
             } catch {
                 // Usa el mensaje genérico de error si no hay JSON
             }
-            alert(`No se pudo eliminar el usuario: ${detalle}`);
+            toast.error(`No se pudo eliminar el usuario: ${detalle}`);
             return;
         }
 
         if (data?.error) {
-            alert(`No se pudo eliminar el usuario: ${data.error}`);
+            toast.error(`No se pudo eliminar el usuario: ${data.error}`);
             return;
         }
 
         setUsuarios(usuarios.filter(u => u.id !== usuarioId));
         if (onRefreshProyectos) onRefreshProyectos();
-        alert(`Usuario "${nombre}" eliminado por completo del sistema (perfil y acceso Auth).`);
+        toast.success(`Usuario "${nombre}" eliminado por completo del sistema.`);
     };
 
     // Marcar Reporte de Soporte como Resuelto
@@ -245,18 +247,19 @@ export default function AdminPanel({ onRefreshProyectos, user }) {
             .select(); // <-- Esto obliga a Supabase a devolver lo que borró
 
         if (error) {
-            alert(`Error al archivar el reporte: ${error.message}`);
+            toast.error(`Error al archivar el reporte: ${error.message}`);
             return;
         }
 
         // Si data viene vacío, significa que Supabase bloqueó la acción por seguridad
         if (!data || data.length === 0) {
-            alert("⚠️ La base de datos bloqueó la eliminación. Necesitas darle permisos (RLS) a la tabla 'notificaciones' en Supabase para poder borrar.");
+            toast.error("La base de datos bloqueó la eliminación (RLS).");
             return;
         }
 
         // Si pasó las validaciones, ahora sí lo quitamos de la pantalla
         setReportesSoporte(reportesSoporte.filter(r => r.id !== reporteId));
+        toast.success('Reporte marcado como resuelto.');
     };
 
     // Intervenir postulación (ADMIN O INVESTIGADOR DUEÑO DEL PROYECTO)
@@ -272,11 +275,11 @@ export default function AdminPanel({ onRefreshProyectos, user }) {
                 .eq('estado', 'Aceptado');
 
             if (errCupos) {
-                alert('Error al verificar los cupos disponibles del proyecto.');
+                toast.error('Error al verificar los cupos disponibles del proyecto.');
                 return;
             }
             if ((aceptadosActuales || 0) >= cuposMax) {
-                alert(`⚠️ Cupo lleno: este proyecto solo admite ${cuposMax} alumno(s) y ya tiene ${aceptadosActuales} aceptado(s).`);
+                toast.warning(`Cupo lleno: este proyecto solo admite ${cuposMax} alumno(s) y ya tiene ${aceptadosActuales} aceptado(s).`);
                 return;
             }
         }
@@ -288,17 +291,18 @@ export default function AdminPanel({ onRefreshProyectos, user }) {
             .select();
 
         if (error) {
-            alert('Error al actualizar la postulación.');
+            toast.error(error.message || 'Error al actualizar la postulación.');
             return;
         }
 
         if (!data || data.length === 0) {
-            alert('⚠️ La base de datos bloqueó la acción. No tienes permisos para dictaminar (RLS).');
+            toast.error('La base de datos bloqueó la acción. No tienes permisos para dictaminar (RLS).');
             return;
         }
 
         setTodasPostulaciones(todasPostulaciones.map(p => p.id === post.id ? { ...p, estado: nuevoEstado } : p));
         if (onRefreshProyectos) onRefreshProyectos();
+        toast.success(`Postulación marcada como ${nuevoEstado}.`);
 
         if (post.id_estudiante) {
             const autorDictamen = esAdmin ? "[Administración]" : "[Investigador Titular]";
@@ -323,18 +327,18 @@ export default function AdminPanel({ onRefreshProyectos, user }) {
             .select();
 
         if (error) {
-            alert(`Error al eliminar la solicitud: ${error.message}`);
+            toast.error(`Error al eliminar la solicitud: ${error.message}`);
             return;
         }
 
         if (!data || data.length === 0) {
-            alert("⚠️ La base de datos bloqueó la eliminación (0 filas afectadas). Necesitas configurar los permisos SQL en Supabase para permitir borrar postulaciones.");
+            toast.error("La base de datos bloqueó la eliminación (0 filas afectadas).");
             return;
         }
 
         setTodasPostulaciones(todasPostulaciones.filter(p => p.id !== post.id));
         if (onRefreshProyectos) onRefreshProyectos();
-        alert("Solicitud eliminada. El estudiante ya puede volver a postularse.");
+        toast.success("Solicitud eliminada. El estudiante ya puede volver a postularse.");
     };
 
     // Enviar notificación masiva (SOLO ADMIN)
@@ -350,7 +354,7 @@ export default function AdminPanel({ onRefreshProyectos, user }) {
         });
 
         if (destinatarios.length === 0) {
-            alert('No hay usuarios registrados en esa categoría.');
+            toast.warning('No hay usuarios registrados en esa categoría.');
             setEnviandoAviso(false);
             return;
         }
@@ -363,9 +367,9 @@ export default function AdminPanel({ onRefreshProyectos, user }) {
 
         const { error } = await supabase.from('notificaciones').insert(filasNotificaciones);
 
-        if (error) alert('Error al enviar el comunicado masivo.');
+        if (error) toast.error('Error al enviar el comunicado masivo.');
         else {
-            alert(`Comunicado enviado con éxito a ${destinatarios.length} usuario(s).`);
+            toast.success(`Comunicado enviado con éxito a ${destinatarios.length} usuario(s).`);
             setMensajeGlobal('');
         }
         setEnviandoAviso(false);

@@ -3,9 +3,11 @@ import { Link } from 'react-router-dom';
 import { supabase } from '../lib/supabase';
 import { validarArchivoPDF } from '../lib/fileValidation';
 import { useAuth } from '../context/AuthContext';
+import { useToast } from '../context/ToastContext';
 
 export default function Convocatorias() {
     const { user } = useAuth();
+    const toast = useToast();
     const esAdmin = user?.rol === 'Administrador';
 
     const [convocatorias, setConvocatorias] = useState([]);
@@ -49,7 +51,7 @@ export default function Convocatorias() {
         e.preventDefault();
         if (!esAdmin) return;
         if (!archivoFile && !archivoUrl.trim()) {
-            alert('Por favor sube un archivo PDF o pega un enlace externo.');
+            toast.warning('Por favor sube un archivo PDF o pega un enlace externo.');
             return;
         }
 
@@ -59,7 +61,7 @@ export default function Convocatorias() {
         if (archivoFile) {
             const errorArchivo = validarArchivoPDF(archivoFile);
             if (errorArchivo) {
-                alert(errorArchivo);
+                toast.warning(errorArchivo);
                 setSubiendo(false);
                 return;
             }
@@ -70,7 +72,7 @@ export default function Convocatorias() {
                 .upload(`convocatorias/${fileName}`, archivoFile);
 
             if (uploadError) {
-                alert(`Error al subir el PDF: ${uploadError.message}`);
+                toast.error(`Error al subir el PDF: ${uploadError.message}`);
                 setSubiendo(false);
                 return;
             }
@@ -94,7 +96,7 @@ export default function Convocatorias() {
             .single();
 
         if (error) {
-            alert(`Error al publicar convocatoria: ${error.message}`);
+            toast.error(`Error al publicar convocatoria: ${error.message}`);
         } else {
             const nuevaLista = [data, ...convocatorias];
             setConvocatorias(nuevaLista);
@@ -105,6 +107,7 @@ export default function Convocatorias() {
             setFechaLimite('');
             setArchivoFile(null);
             setArchivoUrl('');
+            toast.success('Convocatoria publicada correctamente.');
         }
         setSubiendo(false);
     };
@@ -120,11 +123,11 @@ export default function Convocatorias() {
             .select();
 
         if (error) {
-            alert(`Error al eliminar: ${error.message}`);
+            toast.error(`Error al eliminar: ${error.message}`);
             return;
         }
         if (!data || data.length === 0) {
-            alert('⚠️ La base de datos bloqueó la eliminación (RLS).');
+            toast.error('La base de datos bloqueó la eliminación (RLS).');
             return;
         }
 
@@ -140,6 +143,7 @@ export default function Convocatorias() {
         if (seleccionada?.id === conv.id) {
             setSeleccionada(restantes.length > 0 ? restantes[0] : null);
         }
+        toast.success('Convocatoria eliminada.');
     };
 
     // Fuerza la descarga real del archivo PDF a la computadora

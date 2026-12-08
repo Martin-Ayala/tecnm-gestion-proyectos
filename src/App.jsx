@@ -1,6 +1,7 @@
 import { Suspense, lazy } from 'react';
 import { BrowserRouter, Routes, Route, Navigate } from 'react-router-dom';
 import { AuthProvider } from './context/AuthContext';
+import { ToastProvider } from './context/ToastContext';
 import { ProtectedRoute } from './components/ProtectedRoute';
 import Home from './pages/Home';
 
@@ -21,39 +22,41 @@ const CargandoPagina = () => (
 
 export default function App() {
   return (
-    <AuthProvider>
-      <BrowserRouter>
-        <Suspense fallback={<CargandoPagina />}>
-          <Routes>
-            <Route path="/" element={<Home />} />
-            <Route path="/login" element={<Login />} />
-            <Route path="/recuperar-password" element={<RecuperarPassword />} />
-            <Route path="/actualizar-password" element={<ActualizarPassword />} />
-            <Route path="/proyecto/:id" element={<ProyectoDetalle />} />
-            <Route path="/convocatorias" element={<Convocatorias />} />
+    <ToastProvider>
+      <AuthProvider>
+        <BrowserRouter>
+          <Suspense fallback={<CargandoPagina />}>
+            <Routes>
+              <Route path="/" element={<Home />} />
+              <Route path="/login" element={<Login />} />
+              <Route path="/recuperar-password" element={<RecuperarPassword />} />
+              <Route path="/actualizar-password" element={<ActualizarPassword />} />
+              <Route path="/proyecto/:id" element={<ProyectoDetalle />} />
+              <Route path="/convocatorias" element={<Convocatorias />} />
 
-            <Route path="/perfil" element={
-              <ProtectedRoute>
-                <Perfil />
-              </ProtectedRoute>
-            } />
+              <Route path="/perfil" element={
+                <ProtectedRoute>
+                  <Perfil />
+                </ProtectedRoute>
+              } />
 
-            <Route path="/directorio" element={
-              <ProtectedRoute>
-                <Directorio />
-              </ProtectedRoute>
-            } />
+              <Route path="/directorio" element={
+                <ProtectedRoute>
+                  <Directorio />
+                </ProtectedRoute>
+              } />
 
-            <Route path="/dashboard" element={
-              <ProtectedRoute>
-                <Dashboard />
-              </ProtectedRoute>
-            } />
+              <Route path="/dashboard" element={
+                <ProtectedRoute>
+                  <Dashboard />
+                </ProtectedRoute>
+              } />
 
-            <Route path="*" element={<Navigate to="/" replace />} />
-          </Routes>
-        </Suspense>
-      </BrowserRouter>
-    </AuthProvider>
+              <Route path="*" element={<Navigate to="/" replace />} />
+            </Routes>
+          </Suspense>
+        </BrowserRouter>
+      </AuthProvider>
+    </ToastProvider>
   );
 }

@@ -2,6 +2,7 @@ import { useState, useEffect } from 'react';
 import { supabase } from '../lib/supabase';
 import { useNavigate, Link } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
+import { useToast } from '../context/ToastContext';
 
 export default function Login() {
   const [email, setEmail] = useState('');
@@ -25,6 +26,7 @@ export default function Login() {
 
   const navigate = useNavigate();
   const { user, refreshUser } = useAuth();
+  const toast = useToast();
 
   // Redirige automáticamente apenas AuthContext confirme el perfil del usuario (sin interrumpir un registro en curso)
   useEffect(() => {
@@ -119,7 +121,7 @@ export default function Login() {
           return;
         }
 
-        alert('Registro exitoso. Revisa tu correo institucional si requiere confirmación, o inicia sesión ahora.');
+        toast.success('Registro exitoso. Revisa tu correo institucional si requiere confirmación, o inicia sesión ahora.');
         setIsLogin(true);
         setRegistrando(false);
         setLoading(false);

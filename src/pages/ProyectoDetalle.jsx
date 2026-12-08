@@ -1,8 +1,9 @@
 import { useEffect, useState } from 'react';
-import { useParams, useNavigate } from 'react-router-dom';
+import { Link, useParams, useNavigate } from 'react-router-dom';
 import { supabase } from '../lib/supabase';
 import { validarArchivoPDF } from '../lib/fileValidation';
 import { useAuth } from '../context/AuthContext';
+import { useToast } from '../context/ToastContext';
 import NotificacionesBell from "../components/NotificacionesBell";
 
 const InfoBox = ({ titulo, texto }) => (
@@ -87,7 +88,8 @@ const RenderizarEntregables = ({ lista, tituloLista, user, investigadorId, proye
 export default function ProyectoDetalle() {
   const { id } = useParams();
   const navigate = useNavigate();
-  const { user } = useAuth(); 
+  const { user } = useAuth();
+  const toast = useToast();
   
   const [proyecto, setProyecto] = useState(null);
   const [loading, setLoading] = useState(true);
@@ -120,11 +122,25 @@ export default function ProyectoDetalle() {
   const [isResidenteModalOpen, setIsResidenteModalOpen] = useState(false);
   const [residenteSeleccionado, setResidenteSeleccionado] = useState(null);
 
+  // Estados para Modal de Calificación de Entregable
+  const [isCalificarModalOpen, setIsCalificarModalOpen] = useState(false);
+  const [tareaCalificando, setTareaCalificando] = useState(null);
+  const [califEstado, setCalifEstado] = useState('Aprobado');
+  const [califObs, setCalifObs] = useState('');
+  const [califNumero, setCalifNumero] = useState('');
+  const [guardandoCalif, setGuardandoCalif] = useState(false);
+
   useEffect(() => {
     let activo = true;
 
     const fetchDatos = async () => {
       const esPersonalGestion = user?.rol === 'Investigador' || user?.rol === 'Administrador';
+      const selectInvestigador = user
+        ? `investigador:usuarios!investigador_id(
+            id, nombre_completo, grado_academico, avatar_url, correo_institucional, telefono, departamento, ubicacion_cubiculo, lineas_investigacion
+          )`
+        : `investigador:usuarios!investigador_id(id, nombre_completo, grado_academico)`;
+
       const selectPostulaciones = esPersonalGestion
         ? `postulaciones:postulaciones!id_proyecto(
             id, estado, documento_carta_aceptacion_url,
@@ -138,9 +154,7 @@ export default function ProyectoDetalle() {
         .from('proyectos')
         .select(`
             *, 
-            investigador:usuarios!investigador_id(
-                id, nombre_completo, avatar_url, correo_institucional, telefono, departamento, ubicacion_cubiculo, lineas_investigacion
-            ),
+            ${selectInvestigador},
             ${selectPostulaciones}
         `)
         .eq('id', id)
@@ -229,7 +243,7 @@ export default function ProyectoDetalle() {
     if (!archivo) return;
     const errorArchivo = validarArchivoPDF(archivo);
     if (errorArchivo) {
-      alert(errorArchivo);
+      toast.warning(errorArchivo);
       return;
     }
     setSubiendoCartaId(postulacion.id);
@@ -258,7 +272,7 @@ export default function ProyectoDetalle() {
 
       if (errorDb) throw errorDb;
       if (!data || data.length === 0) {
-        alert("⚠️ La base de datos bloqueó la actualización (RLS). Verifica los permisos de 'postulaciones' en Supabase.");
+        toast.error("La base de datos bloqueó la actualización (RLS). Verifica los permisos de 'postulaciones'.");
         setSubiendoCartaId(null);
         return;
       }
@@ -275,9 +289,9 @@ export default function ProyectoDetalle() {
       setResidentesProyecto(prev =>
         prev.map(r => r.id === postulacion.id ? { ...r, documento_carta_aceptacion_url: urlPublica } : r)
       );
-      alert("Carta de aceptación subida correctamente.");
+      toast.success("Carta de aceptación subida correctamente.");
     } catch (err) {
-      alert("Error al subir la carta de aceptación: " + err.message);
+      toast.error("Error al subir la carta de aceptación: " + err.message);
       console.error(err);
     } finally {
       setSubiendoCartaId(null);
@@ -287,7 +301,7 @@ export default function ProyectoDetalle() {
   const confirmarPostulacion = async (e) => {
     e.preventDefault();
     if (proyecto?.estado?.toLowerCase() !== 'activo') {
-      alert("Este proyecto no acepta postulaciones actualmente.");
+      toast.warning("Este proyecto no acepta postulaciones actualmente.");
       return;
     }
     setPostulando(true);
@@ -297,7 +311,7 @@ export default function ProyectoDetalle() {
       if (kardexFile) {
         const errorArchivo = validarArchivoPDF(kardexFile);
         if (errorArchivo) {
-          alert(errorArchivo);
+          toast.warning(errorArchivo);
           setPostulando(false);
           return;
         }
@@ -308,7 +322,7 @@ export default function ProyectoDetalle() {
           .upload(`cartas_solicitud/${fileName}`, kardexFile);
 
         if (errorStorage) {
-          alert(`Error al subir el documento: ${errorStorage.message}`);
+          toast.error(`Error al subir el documento: ${errorStorage.message}`);
           setPostulando(false);
           return;
         }
@@ -318,12 +332,12 @@ export default function ProyectoDetalle() {
           .getPublicUrl(`cartas_solicitud/${fileName}`);
         urlFinalDocumento = dataUrl.publicUrl;
       } else if (!urlFinalDocumento) {
-        alert("Por favor selecciona el archivo PDF de tu Carta de Solicitud.");
+        toast.warning("Por favor selecciona el archivo PDF de tu Carta de Solicitud.");
         setPostulando(false);
         return;
       }
     } else if (!urlFinalDocumento) {
-      alert("Por favor introduce el enlace de tu Carta de Solicitud.");
+      toast.warning("Por favor introduce el enlace de tu Carta de Solicitud.");
       setPostulando(false);
       return;
     }
@@ -335,7 +349,7 @@ export default function ProyectoDetalle() {
         mensaje_estudiante: mensaje, documento_kardex_url: urlFinalDocumento, estado: 'Pendiente', fecha_postulacion: new Date().toISOString()
       }).eq('id', idPostulacionExistente).select();
       if (!error && (!data || data.length === 0)) {
-        alert("⚠️ La base de datos bloqueó la actualización (RLS). Verifica los permisos para reenviar tu postulación.");
+        toast.error("La base de datos bloqueó la actualización (RLS). Verifica los permisos para reenviar tu postulación.");
         setPostulando(false);
         return;
       }
@@ -346,10 +360,10 @@ export default function ProyectoDetalle() {
       errorOperacion = error;
     }
 
-    if (errorOperacion) { alert("Error al procesar tu postulación."); console.error(errorOperacion); } 
+    if (errorOperacion) { toast.error("Error al procesar tu postulación."); console.error(errorOperacion); } 
     else {
       if (proyecto?.investigador_id) { await supabase.from('notificaciones').insert([{ usuario_id: proyecto.investigador_id, tipo: 'postulacion', mensaje: `El alumno ${user?.nombre_completo || 'un estudiante'} ha enviado o actualizado su postulación a tu proyecto: "${proyecto.titulo}".` }]); }
-      alert(yaPostulado === 'Rechazado' ? "Postulación reenviada con éxito." : "Postulación enviada con éxito.");
+      toast.success(yaPostulado === 'Rechazado' ? "Postulación reenviada con éxito." : "Postulación enviada con éxito.");
       setKardexUrl(urlFinalDocumento);
       setKardexFile(null);
       setYaPostulado('Pendiente');
@@ -361,71 +375,97 @@ export default function ProyectoDetalle() {
   const handleSubirTarea = async (e) => {
     e.preventDefault();
     if (proyecto?.estado?.toLowerCase() === 'finalizado') {
-      alert("Este proyecto ya finalizó y no admite nuevos entregables.");
+      toast.warning("Este proyecto ya finalizó y no admite nuevos entregables.");
       return;
     }
     setSubiendoTarea(true);
     let urlFinal;
     if (metodoSubida === 'archivo') {
-      if (!archivoFisico) { alert("Selecciona un archivo PDF."); setSubiendoTarea(false); return; }
+      if (!archivoFisico) { toast.warning("Selecciona un archivo PDF."); setSubiendoTarea(false); return; }
       const errorArchivo = validarArchivoPDF(archivoFisico);
-      if (errorArchivo) { alert(errorArchivo); setSubiendoTarea(false); return; }
+      if (errorArchivo) { toast.warning(errorArchivo); setSubiendoTarea(false); return; }
       const extension = archivoFisico.name.split('.').pop();
       const nombreLimpio = `${Date.now()}_${user.id}.${extension}`;
       const { error: errorStorage } = await supabase.storage.from('documentos').upload(`entregables/${nombreLimpio}`, archivoFisico);
-      if (errorStorage) { alert(`Error al subir archivo a Supabase: ${errorStorage.message}`); setSubiendoTarea(false); return; }
+      if (errorStorage) { toast.error(`Error al subir archivo a Supabase: ${errorStorage.message}`); setSubiendoTarea(false); return; }
       const { data: dataUrl } = supabase.storage.from('documentos').getPublicUrl(`entregables/${nombreLimpio}`);
       urlFinal = dataUrl.publicUrl;
     } else {
-      if (!archivoAdjuntoUrl.trim()) { alert('Introduce el enlace externo.'); setSubiendoTarea(false); return; }
+      if (!archivoAdjuntoUrl.trim()) { toast.warning('Introduce el enlace externo.'); setSubiendoTarea(false); return; }
       urlFinal = archivoAdjuntoUrl.trim();
     }
     const { data, error } = await supabase.from('tareas_entregables').insert([{ id_proyecto: id, id_estudiante: user.id, titulo_tarea: tituloTarea, archivo_adjunto_url: urlFinal, estado: 'Pendiente', tipo_entregable: tipoEntregable }]).select('*, estudiante:usuarios!id_estudiante(nombre_completo)').single();
-    if (error) { alert("Error al registrar entregable en base de datos."); console.error(error); } 
-    else { alert("Entregable enviado con éxito."); setEntregables([data, ...entregables]); setTituloTarea(''); setArchivoAdjuntoUrl(''); setArchivoFisico(null); }
+    if (error) { toast.error("Error al registrar entregable en base de datos."); console.error(error); } 
+    else { toast.success("Entregable enviado con éxito."); setEntregables([data, ...entregables]); setTituloTarea(''); setArchivoAdjuntoUrl(''); setArchivoFisico(null); }
     setSubiendoTarea(false);
   };
   
-  const handleCalificarTarea = async (tarea, nuevoEstado) => {
-    const obs = prompt(`Retroalimentación para marcar como ${nuevoEstado}:`, tarea.observaciones_retroalimentacion || "");
-    if (obs === null) return;
+  const handleCalificarTarea = (tarea, nuevoEstado) => {
+    setTareaCalificando(tarea);
+    setCalifEstado(nuevoEstado);
+    setCalifObs(tarea.observaciones_retroalimentacion || '');
+    setCalifNumero(tarea.calificacion !== null && tarea.calificacion !== undefined ? String(tarea.calificacion) : '');
+    setIsCalificarModalOpen(true);
+  };
+
+  const handleGuardarCalificacion = async (e) => {
+    e.preventDefault();
+    if (!tareaCalificando) return;
+
     let califNum = null;
-    if (nuevoEstado === 'Aprobado') {
-      const califStr = prompt("Asigna una calificación (0 - 100):", tarea.calificacion ?? "");
-      if (califStr === null) return;
-      if (califStr.trim() !== '') {
-        const parsed = parseInt(califStr, 10);
-        if (isNaN(parsed) || parsed < 0 || parsed > 100) {
-          alert("Por favor ingresa una calificación válida entre 0 y 100.");
-          return;
-        }
-        califNum = parsed;
+    if (califEstado === 'Aprobado' && califNumero.trim() !== '') {
+      const parsed = parseInt(califNumero, 10);
+      if (isNaN(parsed) || parsed < 0 || parsed > 100) {
+        toast.warning("Por favor ingresa una calificación válida entre 0 y 100.");
+        return;
       }
+      califNum = parsed;
     }
+
+    setGuardandoCalif(true);
+    const obsLimpia = califObs.trim();
     const { data, error } = await supabase
       .from('tareas_entregables')
-      .update({ estado: nuevoEstado, observaciones_retroalimentacion: obs, calificacion: califNum })
-      .eq('id', tarea.id)
+      .update({ estado: califEstado, observaciones_retroalimentacion: obsLimpia, calificacion: califNum })
+      .eq('id', tareaCalificando.id)
       .select();
-    if (error) { alert("Error al actualizar la revisión."); console.error(error); return; }
-    if (!data || data.length === 0) {
-      alert("⚠️ La base de datos bloqueó la actualización (RLS). Verifica tus permisos para calificar entregables.");
+
+    if (error) {
+      toast.error("Error al actualizar la revisión.");
+      console.error(error);
+      setGuardandoCalif(false);
       return;
     }
-    setEntregables(entregables.map(t => t.id === tarea.id ? { ...t, estado: nuevoEstado, observaciones_retroalimentacion: obs, calificacion: califNum } : t));
-    if (tarea.id_estudiante) { await supabase.from('notificaciones').insert([{ usuario_id: tarea.id_estudiante, tipo: 'revision', mensaje: `Tu entrega "${tarea.titulo_tarea}" fue marcada como: ${nuevoEstado}. Retroalimentación: "${obs}"` }]); }
+    if (!data || data.length === 0) {
+      toast.error("La base de datos bloqueó la actualización (RLS). Verifica tus permisos para calificar entregables.");
+      setGuardandoCalif(false);
+      return;
+    }
+
+    setEntregables(entregables.map(t => t.id === tareaCalificando.id ? { ...t, estado: califEstado, observaciones_retroalimentacion: obsLimpia, calificacion: califNum } : t));
+    if (tareaCalificando.id_estudiante) {
+      await supabase.from('notificaciones').insert([{
+        usuario_id: tareaCalificando.id_estudiante,
+        tipo: 'revision',
+        mensaje: `Tu entrega "${tareaCalificando.titulo_tarea}" fue marcada como: ${califEstado}.${obsLimpia ? ` Retroalimentación: "${obsLimpia}"` : ''}`
+      }]);
+    }
+    toast.success(`Entregable marcado como ${califEstado}.`);
+    setIsCalificarModalOpen(false);
+    setTareaCalificando(null);
+    setGuardandoCalif(false);
   };
 
   const handleEliminarTarea = async (tarea) => {
     const esDocente = user?.id === proyecto?.investigador_id || user?.rol === 'Administrador';
     if (!esDocente && (tarea.estado === 'Aprobado' || proyecto?.estado?.toLowerCase() === 'finalizado')) {
-      alert("Solo el docente o administrador puede eliminar un entregable aprobado o de un proyecto finalizado.");
+      toast.warning("Solo el docente o administrador puede eliminar un entregable aprobado o de un proyecto finalizado.");
       return;
     }
     if (!window.confirm(`¿Estás seguro de eliminar el entregable "${tarea.titulo_tarea}"? Esta acción no se puede deshacer.`)) return;
     const { data, error } = await supabase.from('tareas_entregables').delete().eq('id', tarea.id).select(); 
-    if (error) { alert(`Error al eliminar el entregable: ${error.message}`); console.error(error); return; }
-    if (!data || data.length === 0) { alert("La base de datos bloqueó la eliminación (0 filas afectadas). Verifica tus permisos."); return; }
+    if (error) { toast.error(`Error al eliminar el entregable: ${error.message}`); console.error(error); return; }
+    if (!data || data.length === 0) { toast.error("La base de datos bloqueó la eliminación (0 filas afectadas). Verifica tus permisos."); return; }
 
     if (tarea.archivo_adjunto_url && tarea.archivo_adjunto_url.includes('supabase.co/storage')) {
       const urlParts = tarea.archivo_adjunto_url.split('?')[0].split('/');
@@ -435,6 +475,7 @@ export default function ProyectoDetalle() {
     }
 
     setEntregables(entregables.filter(t => t.id !== tarea.id));
+    toast.success("Entregable eliminado.");
   };
 
   const abrirModalAsesor = (asesor) => {
@@ -754,6 +795,87 @@ export default function ProyectoDetalle() {
         </div>
       )}
 
+      {/* MODAL: CALIFICAR / RETROALIMENTAR ENTREGABLE */}
+      {isCalificarModalOpen && tareaCalificando && (
+        <div className="fixed inset-0 bg-slate-900/60 flex items-center justify-center z-50 p-4 backdrop-blur-sm">
+          <div className="bg-white rounded-xl shadow-2xl max-w-md w-full overflow-hidden">
+            <div className={`px-6 py-4 flex justify-between items-center ${califEstado === 'Aprobado' ? 'bg-emerald-700' : 'bg-red-700'}`}>
+              <div>
+                <h3 className="text-base font-bold text-white">
+                  {califEstado === 'Aprobado' ? 'Aprobar y Calificar Entregable' : 'Solicitar Corrección'}
+                </h3>
+                <p className="text-xs text-white/80 line-clamp-1">{tareaCalificando.titulo_tarea}</p>
+              </div>
+              <button type="button" onClick={() => setIsCalificarModalOpen(false)} className="text-white/80 hover:text-white font-bold text-lg">✕</button>
+            </div>
+            <form onSubmit={handleGuardarCalificacion} className="p-6 space-y-4">
+              <div>
+                <label className="block text-xs font-bold text-slate-600 uppercase tracking-wide mb-1.5">Dictamen</label>
+                <div className="grid grid-cols-2 gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setCalifEstado('Aprobado')}
+                    className={`py-2 rounded-lg text-xs font-bold border transition-colors ${califEstado === 'Aprobado' ? 'bg-emerald-600 text-white border-emerald-600' : 'bg-slate-50 text-slate-600 border-slate-200 hover:bg-slate-100'}`}
+                  >
+                    ✅ Aprobado
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setCalifEstado('Corregir')}
+                    className={`py-2 rounded-lg text-xs font-bold border transition-colors ${califEstado === 'Corregir' ? 'bg-red-600 text-white border-red-600' : 'bg-slate-50 text-slate-600 border-slate-200 hover:bg-slate-100'}`}
+                  >
+                    🛠️ Pedir Corrección
+                  </button>
+                </div>
+              </div>
+
+              {califEstado === 'Aprobado' && (
+                <div>
+                  <label className="block text-sm font-semibold text-slate-700 mb-1">Calificación (0 - 100, opcional)</label>
+                  <input
+                    type="number"
+                    min="0"
+                    max="100"
+                    value={califNumero}
+                    onChange={(e) => setCalifNumero(e.target.value)}
+                    placeholder="Ej. 95"
+                    className="w-full px-4 py-2 border border-slate-300 rounded-lg text-sm focus:ring-2 focus:ring-emerald-500 outline-none"
+                  />
+                </div>
+              )}
+
+              <div>
+                <label className="block text-sm font-semibold text-slate-700 mb-1">Retroalimentación para el residente</label>
+                <textarea
+                  rows="3"
+                  value={califObs}
+                  onChange={(e) => setCalifObs(e.target.value)}
+                  placeholder={califEstado === 'Aprobado' ? 'Ej. Excelente avance, cumple con el formato oficial...' : 'Ej. Faltan las gráficas de resultados en la sección 3...'}
+                  className="w-full px-4 py-2 border border-slate-300 rounded-lg text-sm focus:ring-2 focus:ring-blue-500 outline-none resize-none"
+                />
+              </div>
+
+              <div className="flex justify-end gap-2 pt-3 border-t border-slate-100">
+                <button
+                  type="button"
+                  onClick={() => setIsCalificarModalOpen(false)}
+                  className="px-4 py-2 text-sm text-slate-600 font-medium hover:bg-slate-100 rounded-lg"
+                >
+                  Cancelar
+                </button>
+                <button
+                  type="submit"
+                  disabled={guardandoCalif}
+                  className={`px-5 py-2 text-sm text-white font-semibold rounded-lg shadow-sm disabled:opacity-50 ${califEstado === 'Aprobado' ? 'bg-emerald-600 hover:bg-emerald-700' : 'bg-red-600 hover:bg-red-700'}`}
+                >
+                  {guardandoCalif ? 'Guardando...' : 'Guardar Revisión'}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
       {/* MODAL: EXPEDIENTE DEL ASESOR (VISTO POR EL ESTUDIANTE) */}
       {isAsesorModalOpen && asesorSeleccionado && (
           <div className="fixed inset-0 bg-slate-900 bg-opacity-50 flex items-center justify-center z-50 p-4">
@@ -775,10 +897,25 @@ export default function ProyectoDetalle() {
                                   {asesorSeleccionado.nombre_completo?.substring(0,2).toUpperCase()}
                               </div>
                           )}
-                          <h4 className="text-xl font-bold text-slate-800 leading-tight">{asesorSeleccionado.nombre_completo}</h4>
+                          <h4 className="text-xl font-bold text-slate-800 leading-tight">
+                            {asesorSeleccionado.grado_academico ? `${asesorSeleccionado.grado_academico} ` : ''}{asesorSeleccionado.nombre_completo}
+                          </h4>
                           <p className="text-sm font-semibold text-slate-500 mt-1">{asesorSeleccionado.departamento || 'Docente / Investigador'}</p>
                       </div>
 
+                      {!user ? (
+                        <div className="bg-white rounded-lg border border-slate-200 shadow-sm p-5 text-center space-y-3">
+                          <p className="text-sm text-slate-600">
+                            Inicia sesión con tu cuenta institucional para consultar el correo, teléfono, cubículo y líneas de investigación del asesor.
+                          </p>
+                          <Link
+                            to="/login"
+                            className="inline-block w-full bg-blue-600 hover:bg-blue-700 text-white px-4 py-2 rounded-lg text-sm font-semibold transition-colors"
+                          >
+                            Iniciar Sesión
+                          </Link>
+                        </div>
+                      ) : (
                       <div className="bg-white rounded-lg border border-slate-200 shadow-sm p-4 space-y-4">
                           <div>
                               <p className="text-[10px] font-bold text-slate-400 uppercase tracking-wide mb-1.5">Contacto Institucional</p>
@@ -822,6 +959,7 @@ export default function ProyectoDetalle() {
                               <p className="text-sm text-slate-700 whitespace-pre-wrap">{asesorSeleccionado.lineas_investigacion || 'No especificadas.'}</p>
                           </div>
                       </div>
+                      )}
                       <div className="mt-6 flex justify-end">
                           <button onClick={() => setIsAsesorModalOpen(false)} className="bg-slate-800 text-white px-6 py-2 rounded-lg text-sm font-bold hover:bg-slate-900 transition-colors shadow-sm w-full">Cerrar Perfil</button>
                       </div>

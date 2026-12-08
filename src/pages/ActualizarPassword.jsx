@@ -2,9 +2,11 @@ import { useState } from 'react';
 import { supabase } from '../lib/supabase';
 import { Link, useNavigate } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
+import { useToast } from '../context/ToastContext';
 
 export default function ActualizarPassword() {
   const { user, loading: authLoading } = useAuth();
+  const toast = useToast();
   const [password, setPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
   const [errorMsg, setErrorMsg] = useState('');
@@ -35,7 +37,7 @@ export default function ActualizarPassword() {
     if (error) {
       setErrorMsg('Error al actualizar la contraseña: ' + error.message);
     } else {
-      alert('¡Tu contraseña ha sido actualizada con éxito!');
+      toast.success('¡Tu contraseña ha sido actualizada con éxito!');
       navigate('/dashboard', { replace: true });
     }
     setLoading(false);
