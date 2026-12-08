@@ -84,10 +84,10 @@ export default function Home() {
                             <span>Convocatorias</span>
                         </Link>
                         <Link
-                            to={user ? "/dashboard" : "/login"}
+                            to={user && !user.perfilInexistente ? "/dashboard" : "/login"}
                             className="flex items-center gap-2 bg-blue-600 text-white px-4 sm:px-5 py-2 rounded-lg font-semibold hover:bg-blue-700 transition-all text-xs sm:text-sm shadow-sm"
                         >
-                            {user ? "Ir al Dashboard →" : "Acceso al Sistema"}
+                            {user && !user.perfilInexistente ? "Ir al Dashboard →" : "Acceso al Sistema"}
                         </Link>
                     </div>
                 </div>

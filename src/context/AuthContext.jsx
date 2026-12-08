@@ -30,12 +30,13 @@ export const AuthProvider = ({ children }) => {
       .eq('id', authUser.id)
       .maybeSingle();
 
-    if (error) console.error("Error al obtener perfil:", error);
-
-    if (data) {
-      setUser({ ...authUser, ...data });
-    } else {
+    if (error) {
+      console.error("Error al obtener perfil:", error);
       setUser(authUser);
+    } else if (data) {
+      setUser({ ...authUser, ...data, perfilInexistente: false });
+    } else {
+      setUser({ ...authUser, perfilInexistente: true });
     }
 
     hasLoadedUser.current = true;
@@ -58,7 +59,17 @@ export const AuthProvider = ({ children }) => {
       }, 0);
     });
 
-    return () => subscription.unsubscribe();
+    const handleVisibilityChange = () => {
+      if (document.visibilityState === 'visible' && currentAuthUserRef.current) {
+        fetchUserProfile(currentAuthUserRef.current);
+      }
+    };
+    document.addEventListener('visibilitychange', handleVisibilityChange);
+
+    return () => {
+      subscription.unsubscribe();
+      document.removeEventListener('visibilitychange', handleVisibilityChange);
+    };
   }, [fetchUserProfile]);
 
   return (

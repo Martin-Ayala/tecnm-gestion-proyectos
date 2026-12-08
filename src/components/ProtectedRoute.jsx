@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Link, Navigate } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
 import { supabase } from '../lib/supabase';
@@ -6,6 +6,14 @@ import { supabase } from '../lib/supabase';
 export const ProtectedRoute = ({ children, rolesPermitidos }) => {
   const { user, loading, refreshUser } = useAuth();
   const [verificando, setVerificando] = useState(false);
+
+  const cuentaEliminada = Boolean(user && (user.perfilInexistente || !user.rol));
+
+  useEffect(() => {
+    if (cuentaEliminada) {
+      supabase.auth.signOut();
+    }
+  }, [cuentaEliminada]);
 
   const handleVerificar = async () => {
     setVerificando(true);
@@ -26,6 +34,14 @@ export const ProtectedRoute = ({ children, rolesPermitidos }) => {
   }
 
   if (!user) return <Navigate to="/" replace />;
+
+  if (cuentaEliminada) {
+    return (
+      <div className="min-h-screen bg-slate-50 flex items-center justify-center p-4">
+        <p className="text-slate-500 font-medium">Tu cuenta ya no se encuentra activa. Cerrando sesión...</p>
+      </div>
+    );
+  }
 
   if (user.estado_cuenta === 'Pendiente') {
     return (

@@ -28,9 +28,17 @@ export default function Login() {
 
   // Redirige automáticamente apenas AuthContext confirme el perfil del usuario (sin interrumpir un registro en curso)
   useEffect(() => {
-    if (user && !registrando) {
-      navigate('/dashboard', { replace: true });
+    if (!user || registrando) return;
+
+    if (user.perfilInexistente || !user.rol) {
+      supabase.auth.signOut().finally(() => {
+        setErrorMsg('Esta cuenta fue eliminada del sistema. Contacta al Administrador.');
+        setLoading(false);
+      });
+      return;
     }
+
+    navigate('/dashboard', { replace: true });
   }, [user, registrando, navigate]);
 
   const handleAuth = async (e) => {
