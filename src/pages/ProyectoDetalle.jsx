@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { Suspense, lazy, useEffect, useState } from 'react';
 import { Link, useParams, useNavigate } from 'react-router-dom';
 import { supabase } from '../lib/supabase';
 import { validarArchivoPDF } from '../lib/fileValidation';
@@ -6,6 +6,8 @@ import { parsearObjetivos } from '../lib/objetivos';
 import { useAuth } from '../context/AuthContext';
 import { useToast } from '../context/ToastContext';
 import NotificacionesBell from "../components/NotificacionesBell";
+
+const VisorEntregableModal = lazy(() => import('../components/VisorEntregableModal'));
 
 const InfoBox = ({ titulo, texto, esLista = false }) => {
   const items = esLista ? parsearObjetivos(texto) : [];
@@ -36,11 +38,22 @@ const InfoBox = ({ titulo, texto, esLista = false }) => {
   );
 };
 
-const RenderizarEntregables = ({ lista, tituloLista, user, investigadorId, proyectoFinalizado, onCalificar, onEliminar }) => (
-  <div className="mb-6">
-    <h4 className="text-blue-400 font-bold mb-3 border-b border-slate-700 pb-1">{tituloLista}</h4>
+const RenderizarEntregables = ({
+  lista,
+  tituloLista,
+  user,
+  investigadorId,
+  proyectoFinalizado,
+  onAbrirVisor,
+  onAbrirCorreccion,
+  onEliminar,
+}) => (
+  <div className="mb-6 last:mb-0">
+    <h4 className="text-blue-900 font-bold text-sm uppercase tracking-wide mb-3 border-b border-slate-200 pb-1.5">
+      {tituloLista}
+    </h4>
     {lista.length === 0 ? (
-      <div className="text-slate-500 text-center py-6 bg-slate-800 rounded-lg border border-slate-700 border-dashed text-sm">
+      <div className="text-slate-400 text-center py-6 bg-white rounded-xl border border-slate-200 border-dashed text-sm">
         No hay registros en esta categoría.
       </div>
     ) : (
@@ -49,50 +62,130 @@ const RenderizarEntregables = ({ lista, tituloLista, user, investigadorId, proye
           const esDocente = user?.id === investigadorId || user?.rol === 'Administrador';
           const esDueno = user?.id === tarea.id_estudiante;
           const estaAprobado = tarea.estado === 'Aprobado';
+          const requiereCorreccion = tarea.estado === 'Corregir';
           const puedeEliminar = esDocente || (esDueno && !estaAprobado && !proyectoFinalizado);
+          const puedeCorregir = esDueno && requiereCorreccion && !proyectoFinalizado;
+
+          const bordeEstado = estaAprobado
+            ? 'border-l-emerald-500'
+            : requiereCorreccion
+              ? 'border-l-red-500'
+              : 'border-l-amber-400';
 
           return (
-            <div key={tarea.id} className="bg-slate-800 p-4 rounded-lg border border-slate-700 flex flex-col gap-3 transition-all hover:border-slate-500">
-              <div className="flex flex-col md:flex-row justify-between items-start md:items-center gap-2">
-                <div>
+            <div
+              key={tarea.id}
+              className={`bg-white p-4 rounded-xl border border-slate-200 border-l-4 ${bordeEstado} shadow-sm flex flex-col gap-3 transition-all hover:shadow-md`}
+            >
+              <div className="flex flex-col md:flex-row justify-between items-start md:items-center gap-3">
+                <div className="min-w-0">
                   <div className="flex items-center gap-2 flex-wrap mb-1">
-                    <h4 className="text-slate-200 font-bold text-base">{tarea.titulo_tarea}</h4>
+                    <h4 className="text-slate-800 font-bold text-base leading-snug">{tarea.titulo_tarea}</h4>
+                    {tarea.version > 1 && (
+                      <span className="text-[10px] font-bold bg-indigo-50 text-indigo-700 border border-indigo-200 px-2 py-0.5 rounded-full">
+                        v{tarea.version}
+                      </span>
+                    )}
                     {tarea.tipo_entregable && tarea.tipo_entregable !== 'Avance Libre' && (
-                      <span className={`text-[10px] uppercase tracking-wider px-2 py-0.5 rounded font-bold ${tarea.tipo_entregable === 'Reporte Final' ? 'bg-orange-900/80 text-orange-300 border border-orange-700' : 'bg-purple-900/80 text-purple-300 border border-purple-700'}`}>
+                      <span
+                        className={`text-[10px] uppercase tracking-wider px-2 py-0.5 rounded font-bold border ${
+                          tarea.tipo_entregable === 'Reporte Final'
+                            ? 'bg-orange-50 text-orange-700 border-orange-200'
+                            : 'bg-purple-50 text-purple-700 border-purple-200'
+                        }`}
+                      >
                         {tarea.tipo_entregable}
                       </span>
                     )}
-                    <span className={`text-xs px-2.5 py-0.5 rounded font-semibold ${estaAprobado ? 'bg-emerald-900/80 text-emerald-300 border border-emerald-600' : tarea.estado === 'Corregir' ? 'bg-red-900/80 text-red-300 border border-red-600' : 'bg-amber-900/80 text-amber-300 border border-amber-600'}`}>
+                    <span
+                      className={`text-xs px-2.5 py-0.5 rounded-full font-semibold border ${
+                        estaAprobado
+                          ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                          : requiereCorreccion
+                            ? 'bg-red-50 text-red-700 border-red-200'
+                            : 'bg-amber-50 text-amber-700 border-amber-200'
+                      }`}
+                    >
                       {tarea.estado || 'Pendiente'}
                     </span>
                     {tarea.calificacion !== null && tarea.calificacion !== undefined && (
-                      <span className="text-xs bg-blue-900 text-blue-200 border border-blue-700 px-2 py-0.5 rounded font-bold">
+                      <span className="text-xs bg-blue-50 text-blue-700 border border-blue-200 px-2.5 py-0.5 rounded-full font-bold">
                         Calificación: {tarea.calificacion}/100
                       </span>
                     )}
                   </div>
                   {tarea.estudiante && (
-                    <p className="text-xs text-slate-300 mt-1 font-medium">Entregado por: <span className="font-semibold text-blue-300 uppercase">{tarea.estudiante.nombre_completo}</span></p>
+                    <p className="text-xs text-slate-600 mt-1 font-medium">
+                      Entregado por:{' '}
+                      <span className="font-bold text-blue-800 uppercase">{tarea.estudiante.nombre_completo}</span>
+                    </p>
                   )}
-                  <p className="text-xs text-slate-500 mt-0.5">Enviado: {tarea.creado_en ? new Date(tarea.creado_en).toLocaleDateString('es-MX', { year: 'numeric', month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' }) : 'Reciente'}</p>
+                  <p className="text-[11px] text-slate-400 mt-0.5">
+                    Enviado:{' '}
+                    {tarea.creado_en
+                      ? new Date(tarea.creado_en).toLocaleDateString('es-MX', {
+                          year: 'numeric',
+                          month: 'short',
+                          day: 'numeric',
+                          hour: '2-digit',
+                          minute: '2-digit',
+                        })
+                      : 'Reciente'}
+                  </p>
                 </div>
-                <div className="flex items-center gap-3 self-start md:self-auto mt-2 md:mt-0">
-                  <a href={tarea.archivo_adjunto_url} target="_blank" rel="noreferrer" className="bg-slate-700 hover:bg-slate-600 text-slate-200 px-3.5 py-1.5 rounded text-xs font-semibold transition-colors flex items-center gap-1.5 border border-slate-600 shadow-sm"><svg className="w-4 h-4 text-blue-400" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M10 6H6a2 2 0 00-2 2v10a2 2 0 002 2h10a2 2 0 002-2v-4M14 4h6m0 0v6m0-6L10 14"></path></svg>Ver Documento</a>
+
+                <div className="flex items-center gap-2 flex-wrap self-start md:self-auto">
+                  <button
+                    type="button"
+                    onClick={() => onAbrirVisor(tarea, 'comentarios')}
+                    className="bg-blue-50 hover:bg-blue-100 text-blue-700 border border-blue-200 px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors flex items-center gap-1.5"
+                  >
+                    👁️ Ver y Comentar
+                  </button>
+
+                  {esDocente && (
+                    <button
+                      type="button"
+                      onClick={() => onAbrirVisor(tarea, 'revision')}
+                      className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-colors border shadow-sm ${
+                        estaAprobado
+                          ? 'bg-slate-100 hover:bg-slate-200 text-slate-700 border-slate-300'
+                          : 'bg-blue-600 hover:bg-blue-700 text-white border-blue-600'
+                      }`}
+                    >
+                      {estaAprobado ? '✏️ Reevaluar' : '📋 Revisar'}
+                    </button>
+                  )}
+
+                  {puedeCorregir && (
+                    <button
+                      type="button"
+                      onClick={() => onAbrirCorreccion(tarea)}
+                      className="bg-red-600 hover:bg-red-700 text-white px-3 py-1.5 rounded-lg text-xs font-bold transition-colors shadow-sm"
+                    >
+                      🔄 Subir corrección
+                    </button>
+                  )}
+
                   {puedeEliminar && (
-                    <button onClick={() => onEliminar(tarea)} className="text-slate-400 hover:text-red-400 p-1.5 rounded transition-colors" title="Eliminar archivo"><svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16"></path></svg></button>
+                    <button
+                      type="button"
+                      onClick={() => onEliminar(tarea)}
+                      className="text-slate-400 hover:text-red-600 hover:bg-red-50 p-1.5 rounded-lg transition-colors"
+                      title="Eliminar entregable"
+                    >
+                      <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                        <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16"></path>
+                      </svg>
+                    </button>
                   )}
                 </div>
               </div>
+
               {tarea.observaciones_retroalimentacion && (
-                <div className="bg-slate-900/70 p-3 rounded-lg border border-slate-700/60 text-xs mt-1"><span className="font-semibold text-slate-400 block mb-1">Retroalimentación del docente:</span><p className="text-slate-300 italic">{tarea.observaciones_retroalimentacion}</p></div>
-              )}
-              {esDocente && (
-                <div className="flex gap-2 pt-2 border-t border-slate-700/50 justify-end mt-1">
-                  {!estaAprobado ? (
-                    <><button onClick={() => onCalificar(tarea, 'Corregir')} className="text-xs bg-red-950/80 text-red-300 hover:bg-red-900 border border-red-800 px-3 py-1.5 rounded transition-colors font-medium">Pedir Corrección</button><button onClick={() => onCalificar(tarea, 'Aprobado')} className="text-xs bg-emerald-950/80 text-emerald-300 hover:bg-emerald-900 border border-emerald-800 px-3 py-1.5 rounded transition-colors font-medium">Aprobar y Calificar</button></>
-                  ) : (
-                    <button onClick={() => onCalificar(tarea, 'Aprobado')} className="text-xs bg-slate-700/80 text-slate-300 hover:bg-slate-700 border border-slate-600 px-3 py-1.5 rounded transition-colors flex items-center gap-1.5">✏️ Reevaluar</button>
-                  )}
+                <div className="bg-slate-50 p-3 rounded-lg border border-slate-200 text-xs">
+                  <span className="font-bold text-slate-600 block mb-0.5">Retroalimentación del docente:</span>
+                  <p className="text-slate-700 italic">{tarea.observaciones_retroalimentacion}</p>
                 </div>
               )}
             </div>
@@ -140,13 +233,16 @@ export default function ProyectoDetalle() {
   const [isResidenteModalOpen, setIsResidenteModalOpen] = useState(false);
   const [residenteSeleccionado, setResidenteSeleccionado] = useState(null);
 
-  // Estados para Modal de Calificación de Entregable
-  const [isCalificarModalOpen, setIsCalificarModalOpen] = useState(false);
-  const [tareaCalificando, setTareaCalificando] = useState(null);
-  const [califEstado, setCalifEstado] = useState('Aprobado');
-  const [califObs, setCalifObs] = useState('');
-  const [califNumero, setCalifNumero] = useState('');
-  const [guardandoCalif, setGuardandoCalif] = useState(false);
+  // Estados para Visor PDF + Comentarios + Dictamen
+  const [visorTarea, setVisorTarea] = useState(null);
+  const [visorTabInicial, setVisorTabInicial] = useState('comentarios');
+
+  // Estados para Modal de Subir Versión Corregida (Estudiante)
+  const [tareaCorrigiendo, setTareaCorrigiendo] = useState(null);
+  const [metodoCorreccion, setMetodoCorreccion] = useState('archivo');
+  const [archivoCorreccion, setArchivoCorreccion] = useState(null);
+  const [urlCorreccion, setUrlCorreccion] = useState('');
+  const [subiendoCorreccion, setSubiendoCorreccion] = useState(false);
 
   useEffect(() => {
     let activo = true;
@@ -418,60 +514,116 @@ export default function ProyectoDetalle() {
     setSubiendoTarea(false);
   };
   
-  const handleCalificarTarea = (tarea, nuevoEstado) => {
-    setTareaCalificando(tarea);
-    setCalifEstado(nuevoEstado);
-    setCalifObs(tarea.observaciones_retroalimentacion || '');
-    setCalifNumero(tarea.calificacion !== null && tarea.calificacion !== undefined ? String(tarea.calificacion) : '');
-    setIsCalificarModalOpen(true);
+  const abrirVisorEntregable = (tarea, tab = 'comentarios') => {
+    setVisorTabInicial(tab);
+    setVisorTarea(tarea);
   };
 
-  const handleGuardarCalificacion = async (e) => {
-    e.preventDefault();
-    if (!tareaCalificando) return;
+  const handleTareaActualizadaDesdeVisor = (tareaActualizada) => {
+    setEntregables((prev) => prev.map((t) => (t.id === tareaActualizada.id ? tareaActualizada : t)));
+    setVisorTarea(tareaActualizada);
+  };
 
-    let califNum = null;
-    if (califEstado === 'Aprobado' && califNumero.trim() !== '') {
-      const parsed = parseInt(califNumero, 10);
-      if (isNaN(parsed) || parsed < 0 || parsed > 100) {
-        toast.warning("Por favor ingresa una calificación válida entre 0 y 100.");
-        return;
-      }
-      califNum = parsed;
+  const abrirModalCorreccion = (tarea) => {
+    setTareaCorrigiendo(tarea);
+    setMetodoCorreccion('archivo');
+    setArchivoCorreccion(null);
+    setUrlCorreccion('');
+  };
+
+  const handleSubirCorreccion = async (e) => {
+    e.preventDefault();
+    if (!tareaCorrigiendo) return;
+    if (proyecto?.estado?.toLowerCase() === 'finalizado') {
+      toast.warning('Este proyecto ya finalizó.');
+      return;
     }
 
-    setGuardandoCalif(true);
-    const obsLimpia = califObs.trim();
+    setSubiendoCorreccion(true);
+    let urlFinal;
+
+    if (metodoCorreccion === 'archivo') {
+      if (!archivoCorreccion) {
+        toast.warning('Selecciona el archivo PDF corregido.');
+        setSubiendoCorreccion(false);
+        return;
+      }
+      const errorArchivo = validarArchivoPDF(archivoCorreccion);
+      if (errorArchivo) {
+        toast.warning(errorArchivo);
+        setSubiendoCorreccion(false);
+        return;
+      }
+      const ext = archivoCorreccion.name.split('.').pop();
+      const nombreLimpio = `${Date.now()}_${user.id}_v${(tareaCorrigiendo.version || 1) + 1}.${ext}`;
+      const { error: errStorage } = await supabase.storage
+        .from('documentos')
+        .upload(`entregables/${nombreLimpio}`, archivoCorreccion);
+
+      if (errStorage) {
+        toast.error(`Error al subir el PDF: ${errStorage.message}`);
+        setSubiendoCorreccion(false);
+        return;
+      }
+      const { data: dataUrl } = supabase.storage.from('documentos').getPublicUrl(`entregables/${nombreLimpio}`);
+      urlFinal = dataUrl.publicUrl;
+    } else {
+      if (!urlCorreccion.trim()) {
+        toast.warning('Introduce el enlace externo corregido.');
+        setSubiendoCorreccion(false);
+        return;
+      }
+      urlFinal = urlCorreccion.trim();
+    }
+
+    const nuevaVersion = (tareaCorrigiendo.version || 1) + 1;
     const { data, error } = await supabase
       .from('tareas_entregables')
-      .update({ estado: califEstado, observaciones_retroalimentacion: obsLimpia, calificacion: califNum })
-      .eq('id', tareaCalificando.id)
-      .select();
+      .update({
+        archivo_adjunto_url: urlFinal,
+        estado: 'Pendiente',
+        version: nuevaVersion,
+      })
+      .eq('id', tareaCorrigiendo.id)
+      .select('*, estudiante:usuarios!id_estudiante(nombre_completo)');
 
     if (error) {
-      toast.error("Error al actualizar la revisión.");
-      console.error(error);
-      setGuardandoCalif(false);
+      toast.error(`Error al subir corrección: ${error.message}`);
+      setSubiendoCorreccion(false);
       return;
     }
     if (!data || data.length === 0) {
-      toast.error("La base de datos bloqueó la actualización (RLS). Verifica tus permisos para calificar entregables.");
-      setGuardandoCalif(false);
+      toast.error('La base de datos bloqueó la actualización (RLS). Ejecuta el SQL de actualización en Supabase.');
+      setSubiendoCorreccion(false);
       return;
     }
 
-    setEntregables(entregables.map(t => t.id === tareaCalificando.id ? { ...t, estado: califEstado, observaciones_retroalimentacion: obsLimpia, calificacion: califNum } : t));
-    if (tareaCalificando.id_estudiante) {
-      await supabase.from('notificaciones').insert([{
-        usuario_id: tareaCalificando.id_estudiante,
-        tipo: 'revision',
-        mensaje: `Tu entrega "${tareaCalificando.titulo_tarea}" fue marcada como: ${califEstado}.${obsLimpia ? ` Retroalimentación: "${obsLimpia}"` : ''}`
-      }]);
+    // Limpiar archivo anterior de Storage si aplicaba
+    if (
+      tareaCorrigiendo.archivo_adjunto_url &&
+      tareaCorrigiendo.archivo_adjunto_url.includes('supabase.co/storage')
+    ) {
+      const partes = tareaCorrigiendo.archivo_adjunto_url.split('?')[0].split('/');
+      const nombreAnterior = partes[partes.length - 1];
+      await supabase.storage.from('documentos').remove([`entregables/${nombreAnterior}`]);
     }
-    toast.success(`Entregable marcado como ${califEstado}.`);
-    setIsCalificarModalOpen(false);
-    setTareaCalificando(null);
-    setGuardandoCalif(false);
+
+    const actualizada = data[0];
+    setEntregables((prev) => prev.map((t) => (t.id === actualizada.id ? actualizada : t)));
+
+    if (proyecto?.investigador_id) {
+      await supabase.from('notificaciones').insert([
+        {
+          usuario_id: proyecto.investigador_id,
+          tipo: 'revision',
+          mensaje: `${user?.nombre_completo || 'Un residente'} subió la versión corregida (v${nuevaVersion}) de "${tareaCorrigiendo.titulo_tarea}".`,
+        },
+      ]);
+    }
+
+    toast.success(`Versión corregida (v${nuevaVersion}) enviada para revisión.`);
+    setTareaCorrigiendo(null);
+    setSubiendoCorreccion(false);
   };
 
   const handleEliminarTarea = async (tarea) => {
@@ -713,35 +865,128 @@ export default function ProyectoDetalle() {
           </div>
         </div>
 
-        {/* ÁREA DE SEGUIMIENTO (ENTREGABLES) */}
+        {/* ÁREA DE SEGUIMIENTO (ENTREGABLES — ESTILO CLARO INSTITUCIONAL) */}
         {(yaPostulado === 'Aceptado' || esDocenteOAdmin) && (
-          <div className="bg-slate-900 rounded-xl shadow-lg border border-slate-700 overflow-hidden">
-            <div className="p-6 border-b border-slate-700 bg-slate-800">
-              <h2 className="text-xl font-bold text-white flex items-center gap-2"><svg className="w-6 h-6 text-blue-400" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M19 11H5m14 0a2 2 0 012 2v6a2 2 0 01-2 2H5a2 2 0 01-2-2v-6a2 2 0 012-2m14 0V9a2 2 0 00-2-2M5 11V9a2 2 0 012-2h6a2 2 0 012 2v2M7 7h10"></path></svg> Espacio de Trabajo y Seguimiento</h2>
-              <p className="text-slate-400 text-sm mt-1">
-                {user?.rol === 'Estudiante'
-                  ? (proyectoFinalizado
-                      ? "Este proyecto ha finalizado. Puedes consultar tus entregables y retroalimentación en modo de solo lectura."
-                      : "Consulta los avances del equipo y sube tus reportes oficiales o bitácoras.")
-                  : "Revisa, retroalimenta y califica los avances y reportes de tus residentes."}
-              </p>
+          <div className="bg-white rounded-xl shadow-sm border border-slate-200 overflow-hidden">
+            <div className="p-6 bg-gradient-to-r from-blue-950 via-blue-900 to-indigo-900 text-white flex flex-col sm:flex-row justify-between items-start sm:items-center gap-3">
+              <div>
+                <h2 className="text-xl font-bold flex items-center gap-2">
+                  <svg className="w-6 h-6 text-blue-300" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M19 11H5m14 0a2 2 0 012 2v6a2 2 0 01-2 2H5a2 2 0 01-2-2v-6a2 2 0 012-2m14 0V9a2 2 0 00-2-2M5 11V9a2 2 0 012-2h6a2 2 0 012 2v2M7 7h10"></path>
+                  </svg>
+                  Espacio de Trabajo y Seguimiento
+                </h2>
+                <p className="text-blue-100/85 text-sm mt-1">
+                  {user?.rol === 'Estudiante'
+                    ? (proyectoFinalizado
+                        ? "Este proyecto ha finalizado. Puedes consultar tus entregables y comentarios en modo de solo lectura."
+                        : "Consulta los avances del equipo, revisa comentarios sobre tus PDFs y sube tus entregas.")
+                    : "Visualiza los PDFs sin descargar, selecciona texto para comentar y califica los avances."}
+                </p>
+              </div>
+              <span className="text-xs font-bold bg-white/15 border border-white/25 px-3 py-1 rounded-full whitespace-nowrap">
+                {entregables.length} {entregables.length === 1 ? 'entregable' : 'entregables'}
+              </span>
             </div>
-            <div className="p-6 grid grid-cols-1 lg:grid-cols-3 gap-8">
+
+            <div className="p-6 bg-slate-50/70 grid grid-cols-1 lg:grid-cols-3 gap-6">
               {user?.rol === 'Estudiante' && !proyectoFinalizado && (
-                <div className="lg:col-span-1 bg-slate-800 p-5 rounded-lg border border-slate-700 h-fit">
-                  <h3 className="text-white font-semibold mb-4 border-b border-slate-700 pb-2">Subir Documento</h3>
-                  <div className="flex bg-slate-900 p-1 rounded-lg mb-4 border border-slate-700"><button type="button" onClick={() => setMetodoSubida('archivo')} className={`flex-1 py-1.5 text-xs font-semibold rounded-md transition-colors ${metodoSubida === 'archivo' ? 'bg-blue-600 text-white shadow-sm' : 'text-slate-400 hover:text-white'}`}>📄 Archivo PDF</button><button type="button" onClick={() => setMetodoSubida('enlace')} className={`flex-1 py-1.5 text-xs font-semibold rounded-md transition-colors ${metodoSubida === 'enlace' ? 'bg-blue-600 text-white shadow-sm' : 'text-slate-400 hover:text-white'}`}>🔗 Enlace Externo</button></div>
+                <div className="lg:col-span-1 bg-white p-5 rounded-xl border border-slate-200 shadow-sm h-fit">
+                  <h3 className="text-slate-800 font-bold mb-4 border-b border-slate-100 pb-2">Subir Documento</h3>
+                  <div className="flex bg-slate-100 p-1 rounded-lg mb-4 border border-slate-200">
+                    <button
+                      type="button"
+                      onClick={() => setMetodoSubida('archivo')}
+                      className={`flex-1 py-1.5 text-xs font-semibold rounded-md transition-colors ${metodoSubida === 'archivo' ? 'bg-blue-600 text-white shadow-sm' : 'text-slate-600 hover:text-slate-900'}`}
+                    >
+                      📄 Archivo PDF
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setMetodoSubida('enlace')}
+                      className={`flex-1 py-1.5 text-xs font-semibold rounded-md transition-colors ${metodoSubida === 'enlace' ? 'bg-blue-600 text-white shadow-sm' : 'text-slate-600 hover:text-slate-900'}`}
+                    >
+                      🔗 Enlace Externo
+                    </button>
+                  </div>
                   <form onSubmit={handleSubirTarea} className="space-y-4">
-                    <div><label className="block text-xs font-medium text-slate-300 mb-1">Clasificación</label><select value={tipoEntregable} onChange={(e) => setTipoEntregable(e.target.value)} className="w-full px-3 py-2 bg-slate-900 border border-slate-600 rounded text-white text-sm focus:border-blue-500 outline-none"><option value="Avance Libre">Avance / Tarea Semanal</option><option value="Reporte Preliminar">Reporte Preliminar Oficial</option><option value="Reporte Final">Reporte Final Oficial</option></select></div>
-                    <div><label className="block text-xs font-medium text-slate-300 mb-1">Título de la entrega</label><input type="text" required value={tituloTarea} onChange={(e) => setTituloTarea(e.target.value)} className="w-full px-3 py-2 bg-slate-900 border border-slate-600 rounded text-white text-sm focus:border-blue-500 outline-none" placeholder="Ej. Reporte Semanal 1" /></div>
-                    {metodoSubida === 'archivo' ? (<div><label className="block text-xs font-medium text-slate-300 mb-1">Archivo PDF (Max 10MB)</label><input type="file" accept=".pdf" onChange={(e) => setArchivoFisico(e.target.files[0])} className="w-full text-xs text-slate-400 file:mr-3 file:py-2 file:px-4 file:rounded file:border-0 file:text-xs file:font-semibold file:bg-slate-700 file:text-slate-200 hover:file:bg-slate-600 cursor-pointer" /></div>) : (<div><label className="block text-xs font-medium text-slate-300 mb-1">Enlace (Drive, OneDrive)</label><input type="url" required value={archivoAdjuntoUrl} onChange={(e) => setArchivoAdjuntoUrl(e.target.value)} className="w-full px-3 py-2 bg-slate-900 border border-slate-600 rounded text-white text-sm focus:border-blue-500 outline-none" placeholder="https://" /></div>)}
-                    <button type="submit" disabled={subiendoTarea} className="w-full bg-blue-600 hover:bg-blue-700 text-white text-sm font-medium py-2 rounded transition-colors disabled:opacity-50 mt-2">{subiendoTarea ? 'Enviando...' : 'Subir Entregable'}</button>
+                    <div>
+                      <label className="block text-xs font-semibold text-slate-600 mb-1">Clasificación</label>
+                      <select
+                        value={tipoEntregable}
+                        onChange={(e) => setTipoEntregable(e.target.value)}
+                        className="w-full px-3 py-2 bg-slate-50 border border-slate-300 rounded-lg text-slate-800 text-sm focus:ring-2 focus:ring-blue-500 outline-none"
+                      >
+                        <option value="Avance Libre">Avance / Tarea Semanal</option>
+                        <option value="Reporte Preliminar">Reporte Preliminar Oficial</option>
+                        <option value="Reporte Final">Reporte Final Oficial</option>
+                      </select>
+                    </div>
+                    <div>
+                      <label className="block text-xs font-semibold text-slate-600 mb-1">Título de la entrega</label>
+                      <input
+                        type="text"
+                        required
+                        value={tituloTarea}
+                        onChange={(e) => setTituloTarea(e.target.value)}
+                        className="w-full px-3 py-2 bg-slate-50 border border-slate-300 rounded-lg text-slate-800 text-sm focus:ring-2 focus:ring-blue-500 outline-none"
+                        placeholder="Ej. Reporte Semanal 1"
+                      />
+                    </div>
+                    {metodoSubida === 'archivo' ? (
+                      <div>
+                        <label className="block text-xs font-semibold text-slate-600 mb-1">Archivo PDF (Max 10MB)</label>
+                        <input
+                          type="file"
+                          accept=".pdf"
+                          onChange={(e) => setArchivoFisico(e.target.files[0])}
+                          className="w-full text-xs text-slate-600 border border-slate-300 rounded-lg p-1.5 bg-slate-50 file:mr-3 file:py-1.5 file:px-3 file:rounded file:border-0 file:text-xs file:font-semibold file:bg-blue-100 file:text-blue-700 hover:file:bg-blue-200 cursor-pointer"
+                        />
+                      </div>
+                    ) : (
+                      <div>
+                        <label className="block text-xs font-semibold text-slate-600 mb-1">Enlace (Drive, OneDrive)</label>
+                        <input
+                          type="url"
+                          required
+                          value={archivoAdjuntoUrl}
+                          onChange={(e) => setArchivoAdjuntoUrl(e.target.value)}
+                          className="w-full px-3 py-2 bg-slate-50 border border-slate-300 rounded-lg text-slate-800 text-sm focus:ring-2 focus:ring-blue-500 outline-none"
+                          placeholder="https://"
+                        />
+                      </div>
+                    )}
+                    <button
+                      type="submit"
+                      disabled={subiendoTarea}
+                      className="w-full bg-blue-600 hover:bg-blue-700 text-white text-sm font-semibold py-2.5 rounded-lg transition-colors disabled:opacity-50 shadow-sm"
+                    >
+                      {subiendoTarea ? 'Enviando...' : 'Subir Entregable'}
+                    </button>
                   </form>
                 </div>
               )}
               <div className={gridClassNames}>
-                <RenderizarEntregables lista={entregables.filter(t => t.tipo_entregable === 'Reporte Preliminar' || t.tipo_entregable === 'Reporte Final')} tituloLista="📑 Reportes Oficiales Institucionales" user={user} investigadorId={proyecto.investigador_id} proyectoFinalizado={proyectoFinalizado} onCalificar={handleCalificarTarea} onEliminar={handleEliminarTarea} />
-                <RenderizarEntregables lista={entregables.filter(t => t.tipo_entregable === 'Avance Libre' || !t.tipo_entregable)} tituloLista="📝 Bitácora de Avances y Tareas" user={user} investigadorId={proyecto.investigador_id} proyectoFinalizado={proyectoFinalizado} onCalificar={handleCalificarTarea} onEliminar={handleEliminarTarea} />
+                <RenderizarEntregables
+                  lista={entregables.filter(t => t.tipo_entregable === 'Reporte Preliminar' || t.tipo_entregable === 'Reporte Final')}
+                  tituloLista="📑 Reportes Oficiales Institucionales"
+                  user={user}
+                  investigadorId={proyecto.investigador_id}
+                  proyectoFinalizado={proyectoFinalizado}
+                  onAbrirVisor={abrirVisorEntregable}
+                  onAbrirCorreccion={abrirModalCorreccion}
+                  onEliminar={handleEliminarTarea}
+                />
+                <RenderizarEntregables
+                  lista={entregables.filter(t => t.tipo_entregable === 'Avance Libre' || !t.tipo_entregable)}
+                  tituloLista="📝 Bitácora de Avances y Tareas"
+                  user={user}
+                  investigadorId={proyecto.investigador_id}
+                  proyectoFinalizado={proyectoFinalizado}
+                  onAbrirVisor={abrirVisorEntregable}
+                  onAbrirCorreccion={abrirModalCorreccion}
+                  onEliminar={handleEliminarTarea}
+                />
               </div>
             </div>
           </div>
@@ -813,80 +1058,98 @@ export default function ProyectoDetalle() {
         </div>
       )}
 
-      {/* MODAL: CALIFICAR / RETROALIMENTAR ENTREGABLE */}
-      {isCalificarModalOpen && tareaCalificando && (
+      {/* VISOR PDF INTEGRADO + COMENTARIOS + DICTAMEN (CARGADO BAJO DEMANDA) */}
+      {visorTarea && (
+        <Suspense
+          fallback={
+            <div className="fixed inset-0 bg-slate-900/70 z-[120] flex items-center justify-center">
+              <div className="bg-white px-6 py-4 rounded-xl shadow-xl text-sm font-semibold text-slate-700">
+                Cargando visor interactivo de PDF...
+              </div>
+            </div>
+          }
+        >
+          <VisorEntregableModal
+            tarea={visorTarea}
+            user={user}
+            proyecto={proyecto}
+            esDocente={esDocenteOAdmin}
+            tabInicial={visorTabInicial}
+            onClose={() => setVisorTarea(null)}
+            onTareaActualizada={handleTareaActualizadaDesdeVisor}
+          />
+        </Suspense>
+      )}
+
+      {/* MODAL: SUBIR VERSIÓN CORREGIDA (ESTUDIANTE) */}
+      {tareaCorrigiendo && (
         <div className="fixed inset-0 bg-slate-900/60 flex items-center justify-center z-50 p-4 backdrop-blur-sm">
           <div className="bg-white rounded-xl shadow-2xl max-w-md w-full overflow-hidden">
-            <div className={`px-6 py-4 flex justify-between items-center ${califEstado === 'Aprobado' ? 'bg-emerald-700' : 'bg-red-700'}`}>
+            <div className="px-6 py-4 bg-blue-900 text-white flex justify-between items-center">
               <div>
-                <h3 className="text-base font-bold text-white">
-                  {califEstado === 'Aprobado' ? 'Aprobar y Calificar Entregable' : 'Solicitar Corrección'}
-                </h3>
-                <p className="text-xs text-white/80 line-clamp-1">{tareaCalificando.titulo_tarea}</p>
+                <h3 className="text-base font-bold">Subir Versión Corregida (v{(tareaCorrigiendo.version || 1) + 1})</h3>
+                <p className="text-xs text-blue-200 line-clamp-1">{tareaCorrigiendo.titulo_tarea}</p>
               </div>
-              <button type="button" onClick={() => setIsCalificarModalOpen(false)} className="text-white/80 hover:text-white font-bold text-lg">✕</button>
+              <button type="button" onClick={() => setTareaCorrigiendo(null)} className="text-blue-200 hover:text-white font-bold text-lg">✕</button>
             </div>
-            <form onSubmit={handleGuardarCalificacion} className="p-6 space-y-4">
-              <div>
-                <label className="block text-xs font-bold text-slate-600 uppercase tracking-wide mb-1.5">Dictamen</label>
-                <div className="grid grid-cols-2 gap-2">
-                  <button
-                    type="button"
-                    onClick={() => setCalifEstado('Aprobado')}
-                    className={`py-2 rounded-lg text-xs font-bold border transition-colors ${califEstado === 'Aprobado' ? 'bg-emerald-600 text-white border-emerald-600' : 'bg-slate-50 text-slate-600 border-slate-200 hover:bg-slate-100'}`}
-                  >
-                    ✅ Aprobado
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setCalifEstado('Corregir')}
-                    className={`py-2 rounded-lg text-xs font-bold border transition-colors ${califEstado === 'Corregir' ? 'bg-red-600 text-white border-red-600' : 'bg-slate-50 text-slate-600 border-slate-200 hover:bg-slate-100'}`}
-                  >
-                    🛠️ Pedir Corrección
-                  </button>
-                </div>
-              </div>
-
-              {califEstado === 'Aprobado' && (
-                <div>
-                  <label className="block text-sm font-semibold text-slate-700 mb-1">Calificación (0 - 100, opcional)</label>
-                  <input
-                    type="number"
-                    min="0"
-                    max="100"
-                    value={califNumero}
-                    onChange={(e) => setCalifNumero(e.target.value)}
-                    placeholder="Ej. 95"
-                    className="w-full px-4 py-2 border border-slate-300 rounded-lg text-sm focus:ring-2 focus:ring-emerald-500 outline-none"
-                  />
+            <form onSubmit={handleSubirCorreccion} className="p-6 space-y-4">
+              {tareaCorrigiendo.observaciones_retroalimentacion && (
+                <div className="bg-amber-50 border border-amber-200 rounded-lg p-3 text-xs text-amber-900">
+                  <span className="font-bold block mb-0.5">Observación del docente:</span>
+                  <p className="italic">{tareaCorrigiendo.observaciones_retroalimentacion}</p>
                 </div>
               )}
 
-              <div>
-                <label className="block text-sm font-semibold text-slate-700 mb-1">Retroalimentación para el residente</label>
-                <textarea
-                  rows="3"
-                  value={califObs}
-                  onChange={(e) => setCalifObs(e.target.value)}
-                  placeholder={califEstado === 'Aprobado' ? 'Ej. Excelente avance, cumple con el formato oficial...' : 'Ej. Faltan las gráficas de resultados en la sección 3...'}
-                  className="w-full px-4 py-2 border border-slate-300 rounded-lg text-sm focus:ring-2 focus:ring-blue-500 outline-none resize-none"
-                />
+              <div className="flex bg-slate-100 p-1 rounded-lg border border-slate-200">
+                <button
+                  type="button"
+                  onClick={() => setMetodoCorreccion('archivo')}
+                  className={`flex-1 py-1.5 text-xs font-semibold rounded-md transition-colors ${metodoCorreccion === 'archivo' ? 'bg-blue-600 text-white shadow-sm' : 'text-slate-600 hover:text-slate-900'}`}
+                >
+                  📄 Nuevo PDF (Max 10MB)
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setMetodoCorreccion('enlace')}
+                  className={`flex-1 py-1.5 text-xs font-semibold rounded-md transition-colors ${metodoCorreccion === 'enlace' ? 'bg-blue-600 text-white shadow-sm' : 'text-slate-600 hover:text-slate-900'}`}
+                >
+                  🔗 Nuevo Enlace
+                </button>
               </div>
+
+              {metodoCorreccion === 'archivo' ? (
+                <input
+                  type="file"
+                  accept=".pdf"
+                  required
+                  onChange={(e) => setArchivoCorreccion(e.target.files[0])}
+                  className="w-full text-xs text-slate-600 border border-slate-300 rounded-lg p-2 bg-slate-50 file:mr-3 file:py-1.5 file:px-3 file:rounded file:border-0 file:text-xs file:font-semibold file:bg-blue-100 file:text-blue-700 hover:file:bg-blue-200 cursor-pointer"
+                />
+              ) : (
+                <input
+                  type="url"
+                  required
+                  value={urlCorreccion}
+                  onChange={(e) => setUrlCorreccion(e.target.value)}
+                  placeholder="https://drive.google.com/..."
+                  className="w-full px-3.5 py-2 border border-slate-300 rounded-lg text-sm focus:ring-2 focus:ring-blue-500 outline-none"
+                />
+              )}
 
               <div className="flex justify-end gap-2 pt-3 border-t border-slate-100">
                 <button
                   type="button"
-                  onClick={() => setIsCalificarModalOpen(false)}
+                  onClick={() => setTareaCorrigiendo(null)}
                   className="px-4 py-2 text-sm text-slate-600 font-medium hover:bg-slate-100 rounded-lg"
                 >
                   Cancelar
                 </button>
                 <button
                   type="submit"
-                  disabled={guardandoCalif}
-                  className={`px-5 py-2 text-sm text-white font-semibold rounded-lg shadow-sm disabled:opacity-50 ${califEstado === 'Aprobado' ? 'bg-emerald-600 hover:bg-emerald-700' : 'bg-red-600 hover:bg-red-700'}`}
+                  disabled={subiendoCorreccion}
+                  className="px-5 py-2 text-sm bg-blue-600 hover:bg-blue-700 text-white font-semibold rounded-lg shadow-sm disabled:opacity-50"
                 >
-                  {guardandoCalif ? 'Guardando...' : 'Guardar Revisión'}
+                  {subiendoCorreccion ? 'Subiendo...' : 'Enviar Corrección'}
                 </button>
               </div>
             </form>
