@@ -38,6 +38,12 @@ const InfoBox = ({ titulo, texto, esLista = false }) => {
   );
 };
 
+const esArchivoPdf = (url) => {
+  if (!url) return false;
+  const limpia = url.split('?')[0].toLowerCase();
+  return limpia.includes('supabase.co/storage') || limpia.endsWith('.pdf');
+};
+
 const RenderizarEntregables = ({
   lista,
   tituloLista,
@@ -45,15 +51,16 @@ const RenderizarEntregables = ({
   investigadorId,
   proyectoFinalizado,
   onAbrirVisor,
+  onRevisarEnlace,
   onAbrirCorreccion,
   onEliminar,
 }) => (
   <div className="mb-6 last:mb-0">
-    <h4 className="text-blue-900 font-bold text-sm uppercase tracking-wide mb-3 border-b border-slate-200 pb-1.5">
+    <h4 className="text-blue-950 font-bold text-xs uppercase tracking-wider mb-3 bg-blue-900/10 border border-blue-200/80 px-3.5 py-2 rounded-lg">
       {tituloLista}
     </h4>
     {lista.length === 0 ? (
-      <div className="text-slate-400 text-center py-6 bg-white rounded-xl border border-slate-200 border-dashed text-sm">
+      <div className="text-slate-500 text-center py-6 bg-white/80 rounded-xl border border-slate-300 border-dashed text-sm">
         No hay registros en esta categoría.
       </div>
     ) : (
@@ -63,64 +70,70 @@ const RenderizarEntregables = ({
           const esDueno = user?.id === tarea.id_estudiante;
           const estaAprobado = tarea.estado === 'Aprobado';
           const requiereCorreccion = tarea.estado === 'Corregir';
+          const esPdf = esArchivoPdf(tarea.archivo_adjunto_url);
           const puedeEliminar = esDocente || (esDueno && !estaAprobado && !proyectoFinalizado);
           const puedeCorregir = esDueno && requiereCorreccion && !proyectoFinalizado;
 
-          const bordeEstado = estaAprobado
-            ? 'border-l-emerald-500'
+          const estiloTarjeta = estaAprobado
+            ? 'bg-emerald-50/75 border-emerald-200 border-l-emerald-600'
             : requiereCorreccion
-              ? 'border-l-red-500'
-              : 'border-l-amber-400';
+              ? 'bg-rose-50/75 border-rose-200 border-l-rose-600'
+              : 'bg-amber-50/75 border-amber-200 border-l-amber-500';
 
           return (
             <div
               key={tarea.id}
-              className={`bg-white p-4 rounded-xl border border-slate-200 border-l-4 ${bordeEstado} shadow-sm flex flex-col gap-3 transition-all hover:shadow-md`}
+              className={`${estiloTarjeta} p-4 rounded-xl border border-l-4 shadow-sm flex flex-col gap-3 transition-all hover:shadow-md`}
             >
               <div className="flex flex-col md:flex-row justify-between items-start md:items-center gap-3">
                 <div className="min-w-0">
                   <div className="flex items-center gap-2 flex-wrap mb-1">
-                    <h4 className="text-slate-800 font-bold text-base leading-snug">{tarea.titulo_tarea}</h4>
+                    <h4 className="text-slate-900 font-bold text-base leading-snug">{tarea.titulo_tarea}</h4>
                     {tarea.version > 1 && (
-                      <span className="text-[10px] font-bold bg-indigo-50 text-indigo-700 border border-indigo-200 px-2 py-0.5 rounded-full">
+                      <span className="text-[10px] font-bold bg-indigo-100 text-indigo-800 border border-indigo-200 px-2 py-0.5 rounded-full">
                         v{tarea.version}
+                      </span>
+                    )}
+                    {!esPdf && (
+                      <span className="text-[10px] font-bold bg-slate-200/80 text-slate-700 border border-slate-300 px-2 py-0.5 rounded-full">
+                        🔗 Enlace externo
                       </span>
                     )}
                     {tarea.tipo_entregable && tarea.tipo_entregable !== 'Avance Libre' && (
                       <span
                         className={`text-[10px] uppercase tracking-wider px-2 py-0.5 rounded font-bold border ${
                           tarea.tipo_entregable === 'Reporte Final'
-                            ? 'bg-orange-50 text-orange-700 border-orange-200'
-                            : 'bg-purple-50 text-purple-700 border-purple-200'
+                            ? 'bg-orange-100 text-orange-800 border-orange-200'
+                            : 'bg-purple-100 text-purple-800 border-purple-200'
                         }`}
                       >
                         {tarea.tipo_entregable}
                       </span>
                     )}
                     <span
-                      className={`text-xs px-2.5 py-0.5 rounded-full font-semibold border ${
+                      className={`text-xs px-2.5 py-0.5 rounded-full font-bold border ${
                         estaAprobado
-                          ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                          ? 'bg-emerald-600 text-white border-emerald-700'
                           : requiereCorreccion
-                            ? 'bg-red-50 text-red-700 border-red-200'
-                            : 'bg-amber-50 text-amber-700 border-amber-200'
+                            ? 'bg-rose-600 text-white border-rose-700'
+                            : 'bg-amber-500 text-white border-amber-600'
                       }`}
                     >
                       {tarea.estado || 'Pendiente'}
                     </span>
                     {tarea.calificacion !== null && tarea.calificacion !== undefined && (
-                      <span className="text-xs bg-blue-50 text-blue-700 border border-blue-200 px-2.5 py-0.5 rounded-full font-bold">
+                      <span className="text-xs bg-blue-700 text-white px-2.5 py-0.5 rounded-full font-bold shadow-sm">
                         Calificación: {tarea.calificacion}/100
                       </span>
                     )}
                   </div>
                   {tarea.estudiante && (
-                    <p className="text-xs text-slate-600 mt-1 font-medium">
+                    <p className="text-xs text-slate-700 mt-1 font-medium">
                       Entregado por:{' '}
-                      <span className="font-bold text-blue-800 uppercase">{tarea.estudiante.nombre_completo}</span>
+                      <span className="font-bold text-blue-900 uppercase">{tarea.estudiante.nombre_completo}</span>
                     </p>
                   )}
-                  <p className="text-[11px] text-slate-400 mt-0.5">
+                  <p className="text-[11px] text-slate-500 mt-0.5">
                     Enviado:{' '}
                     {tarea.creado_en
                       ? new Date(tarea.creado_en).toLocaleDateString('es-MX', {
@@ -135,22 +148,33 @@ const RenderizarEntregables = ({
                 </div>
 
                 <div className="flex items-center gap-2 flex-wrap self-start md:self-auto">
-                  <button
-                    type="button"
-                    onClick={() => onAbrirVisor(tarea, 'comentarios')}
-                    className="bg-blue-50 hover:bg-blue-100 text-blue-700 border border-blue-200 px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors flex items-center gap-1.5"
-                  >
-                    👁️ Ver y Comentar
-                  </button>
+                  {esPdf ? (
+                    <button
+                      type="button"
+                      onClick={() => onAbrirVisor(tarea, 'comentarios')}
+                      className="bg-white hover:bg-blue-50 text-blue-800 border border-blue-300 px-3 py-1.5 rounded-lg text-xs font-bold transition-colors flex items-center gap-1.5 shadow-sm"
+                    >
+                      {esDocente ? '👁️ Ver PDF / Comentar' : '👁️ Ver PDF y Observaciones'}
+                    </button>
+                  ) : (
+                    <a
+                      href={tarea.archivo_adjunto_url}
+                      target="_blank"
+                      rel="noreferrer"
+                      className="bg-white hover:bg-slate-100 text-slate-800 border border-slate-300 px-3 py-1.5 rounded-lg text-xs font-bold transition-colors flex items-center gap-1.5 shadow-sm"
+                    >
+                      🔗 Abrir enlace externo ↗
+                    </a>
+                  )}
 
                   {esDocente && (
                     <button
                       type="button"
-                      onClick={() => onAbrirVisor(tarea, 'revision')}
+                      onClick={() => (esPdf ? onAbrirVisor(tarea, 'revision') : onRevisarEnlace(tarea))}
                       className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-colors border shadow-sm ${
                         estaAprobado
-                          ? 'bg-slate-100 hover:bg-slate-200 text-slate-700 border-slate-300'
-                          : 'bg-blue-600 hover:bg-blue-700 text-white border-blue-600'
+                          ? 'bg-slate-700 hover:bg-slate-800 text-white border-slate-700'
+                          : 'bg-blue-700 hover:bg-blue-800 text-white border-blue-700'
                       }`}
                     >
                       {estaAprobado ? '✏️ Reevaluar' : '📋 Revisar'}
@@ -161,7 +185,7 @@ const RenderizarEntregables = ({
                     <button
                       type="button"
                       onClick={() => onAbrirCorreccion(tarea)}
-                      className="bg-red-600 hover:bg-red-700 text-white px-3 py-1.5 rounded-lg text-xs font-bold transition-colors shadow-sm"
+                      className="bg-rose-600 hover:bg-rose-700 text-white px-3 py-1.5 rounded-lg text-xs font-bold transition-colors shadow-sm"
                     >
                       🔄 Subir corrección
                     </button>
@@ -171,7 +195,7 @@ const RenderizarEntregables = ({
                     <button
                       type="button"
                       onClick={() => onEliminar(tarea)}
-                      className="text-slate-400 hover:text-red-600 hover:bg-red-50 p-1.5 rounded-lg transition-colors"
+                      className="bg-white/80 text-slate-500 hover:text-rose-600 hover:bg-rose-100 border border-slate-200 p-1.5 rounded-lg transition-colors"
                       title="Eliminar entregable"
                     >
                       <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
@@ -183,8 +207,8 @@ const RenderizarEntregables = ({
               </div>
 
               {tarea.observaciones_retroalimentacion && (
-                <div className="bg-slate-50 p-3 rounded-lg border border-slate-200 text-xs">
-                  <span className="font-bold text-slate-600 block mb-0.5">Retroalimentación del docente:</span>
+                <div className="bg-white/90 p-3 rounded-lg border border-slate-200 text-xs shadow-sm">
+                  <span className="font-bold text-slate-700 block mb-0.5">Retroalimentación del docente:</span>
                   <p className="text-slate-700 italic">{tarea.observaciones_retroalimentacion}</p>
                 </div>
               )}
@@ -233,9 +257,16 @@ export default function ProyectoDetalle() {
   const [isResidenteModalOpen, setIsResidenteModalOpen] = useState(false);
   const [residenteSeleccionado, setResidenteSeleccionado] = useState(null);
 
-  // Estados para Visor PDF + Comentarios + Dictamen
+  // Estados para Visor PDF + Comentarios + Dictamen (solo PDFs)
   const [visorTarea, setVisorTarea] = useState(null);
   const [visorTabInicial, setVisorTabInicial] = useState('comentarios');
+
+  // Estados para Revisión rápida de Enlaces Externos (sin visor PDF)
+  const [tareaEnlaceRevisando, setTareaEnlaceRevisando] = useState(null);
+  const [enlaceEstado, setEnlaceEstado] = useState('Aprobado');
+  const [enlaceCalif, setEnlaceCalif] = useState('');
+  const [enlaceObs, setEnlaceObs] = useState('');
+  const [guardandoEnlaceRev, setGuardandoEnlaceRev] = useState(false);
 
   // Estados para Modal de Subir Versión Corregida (Estudiante)
   const [tareaCorrigiendo, setTareaCorrigiendo] = useState(null);
@@ -517,6 +548,68 @@ export default function ProyectoDetalle() {
   const abrirVisorEntregable = (tarea, tab = 'comentarios') => {
     setVisorTabInicial(tab);
     setVisorTarea(tarea);
+  };
+
+  const abrirRevisionEnlace = (tarea) => {
+    setTareaEnlaceRevisando(tarea);
+    setEnlaceEstado(tarea.estado === 'Corregir' ? 'Corregir' : 'Aprobado');
+    setEnlaceCalif(tarea.calificacion !== null && tarea.calificacion !== undefined ? String(tarea.calificacion) : '');
+    setEnlaceObs(tarea.observaciones_retroalimentacion || '');
+  };
+
+  const handleGuardarRevisionEnlace = async (e) => {
+    e.preventDefault();
+    if (!tareaEnlaceRevisando) return;
+
+    let califNum = null;
+    if (enlaceEstado === 'Aprobado' && enlaceCalif.trim() !== '') {
+      const parsed = parseInt(enlaceCalif, 10);
+      if (isNaN(parsed) || parsed < 0 || parsed > 100) {
+        toast.warning('Por favor ingresa una calificación válida entre 0 y 100.');
+        return;
+      }
+      califNum = parsed;
+    }
+
+    setGuardandoEnlaceRev(true);
+    const obsLimpia = enlaceObs.trim();
+    const { data, error } = await supabase
+      .from('tareas_entregables')
+      .update({
+        estado: enlaceEstado,
+        observaciones_retroalimentacion: obsLimpia,
+        calificacion: califNum,
+      })
+      .eq('id', tareaEnlaceRevisando.id)
+      .select();
+
+    if (error || !data || data.length === 0) {
+      toast.error('No se pudo guardar la revisión del enlace.');
+      setGuardandoEnlaceRev(false);
+      return;
+    }
+
+    setEntregables((prev) =>
+      prev.map((t) =>
+        t.id === tareaEnlaceRevisando.id
+          ? { ...t, estado: enlaceEstado, observaciones_retroalimentacion: obsLimpia, calificacion: califNum }
+          : t
+      )
+    );
+
+    if (tareaEnlaceRevisando.id_estudiante) {
+      await supabase.from('notificaciones').insert([
+        {
+          usuario_id: tareaEnlaceRevisando.id_estudiante,
+          tipo: 'revision',
+          mensaje: `Tu entrega "${tareaEnlaceRevisando.titulo_tarea}" fue marcada como: ${enlaceEstado}.${obsLimpia ? ` Retroalimentación: "${obsLimpia}"` : ''}`,
+        },
+      ]);
+    }
+
+    toast.success(`Entregable marcado como ${enlaceEstado}.`);
+    setTareaEnlaceRevisando(null);
+    setGuardandoEnlaceRev(false);
   };
 
   const handleTareaActualizadaDesdeVisor = (tareaActualizada) => {
@@ -865,10 +958,10 @@ export default function ProyectoDetalle() {
           </div>
         </div>
 
-        {/* ÁREA DE SEGUIMIENTO (ENTREGABLES — ESTILO CLARO INSTITUCIONAL) */}
+        {/* ÁREA DE SEGUIMIENTO (ENTREGABLES — CONTRASTE INSTITUCIONAL AZUL/PIZARRA) */}
         {(yaPostulado === 'Aceptado' || esDocenteOAdmin) && (
-          <div className="bg-white rounded-xl shadow-sm border border-slate-200 overflow-hidden">
-            <div className="p-6 bg-gradient-to-r from-blue-950 via-blue-900 to-indigo-900 text-white flex flex-col sm:flex-row justify-between items-start sm:items-center gap-3">
+          <div className="bg-gradient-to-b from-slate-200/80 via-indigo-50/70 to-slate-200/75 rounded-2xl shadow-md border border-slate-300 overflow-hidden">
+            <div className="p-6 bg-gradient-to-r from-blue-950 via-indigo-950 to-slate-900 text-white flex flex-col sm:flex-row justify-between items-start sm:items-center gap-3">
               <div>
                 <h2 className="text-xl font-bold flex items-center gap-2">
                   <svg className="w-6 h-6 text-blue-300" fill="none" stroke="currentColor" viewBox="0 0 24 24">
@@ -879,8 +972,8 @@ export default function ProyectoDetalle() {
                 <p className="text-blue-100/85 text-sm mt-1">
                   {user?.rol === 'Estudiante'
                     ? (proyectoFinalizado
-                        ? "Este proyecto ha finalizado. Puedes consultar tus entregables y comentarios en modo de solo lectura."
-                        : "Consulta los avances del equipo, revisa comentarios sobre tus PDFs y sube tus entregas.")
+                        ? "Este proyecto ha finalizado. Puedes consultar tus entregables y observaciones en modo de solo lectura."
+                        : "Consulta los avances del equipo, revisa las observaciones del docente en tus PDFs y sube tus entregas.")
                     : "Visualiza los PDFs sin descargar, selecciona texto para comentar y califica los avances."}
                 </p>
               </div>
@@ -889,10 +982,10 @@ export default function ProyectoDetalle() {
               </span>
             </div>
 
-            <div className="p-6 bg-slate-50/70 grid grid-cols-1 lg:grid-cols-3 gap-6">
+            <div className="p-6 grid grid-cols-1 lg:grid-cols-3 gap-6">
               {user?.rol === 'Estudiante' && !proyectoFinalizado && (
-                <div className="lg:col-span-1 bg-white p-5 rounded-xl border border-slate-200 shadow-sm h-fit">
-                  <h3 className="text-slate-800 font-bold mb-4 border-b border-slate-100 pb-2">Subir Documento</h3>
+                <div className="lg:col-span-1 bg-white p-5 rounded-xl border border-slate-200 border-t-4 border-t-blue-700 shadow-md h-fit">
+                  <h3 className="text-blue-950 font-bold mb-4 border-b border-slate-100 pb-2">Subir Documento</h3>
                   <div className="flex bg-slate-100 p-1 rounded-lg mb-4 border border-slate-200">
                     <button
                       type="button"
@@ -974,6 +1067,7 @@ export default function ProyectoDetalle() {
                   investigadorId={proyecto.investigador_id}
                   proyectoFinalizado={proyectoFinalizado}
                   onAbrirVisor={abrirVisorEntregable}
+                  onRevisarEnlace={abrirRevisionEnlace}
                   onAbrirCorreccion={abrirModalCorreccion}
                   onEliminar={handleEliminarTarea}
                 />
@@ -984,6 +1078,7 @@ export default function ProyectoDetalle() {
                   investigadorId={proyecto.investigador_id}
                   proyectoFinalizado={proyectoFinalizado}
                   onAbrirVisor={abrirVisorEntregable}
+                  onRevisarEnlace={abrirRevisionEnlace}
                   onAbrirCorreccion={abrirModalCorreccion}
                   onEliminar={handleEliminarTarea}
                 />
@@ -1058,7 +1153,7 @@ export default function ProyectoDetalle() {
         </div>
       )}
 
-      {/* VISOR PDF INTEGRADO + COMENTARIOS + DICTAMEN (CARGADO BAJO DEMANDA) */}
+      {/* VISOR PDF INTEGRADO + COMENTARIOS + DICTAMEN (EXCLUSIVO PARA ARCHIVOS PDF) */}
       {visorTarea && (
         <Suspense
           fallback={
@@ -1072,13 +1167,100 @@ export default function ProyectoDetalle() {
           <VisorEntregableModal
             tarea={visorTarea}
             user={user}
-            proyecto={proyecto}
             esDocente={esDocenteOAdmin}
             tabInicial={visorTabInicial}
             onClose={() => setVisorTarea(null)}
             onTareaActualizada={handleTareaActualizadaDesdeVisor}
           />
         </Suspense>
+      )}
+
+      {/* MODAL: REVISIÓN DE ENTREGABLE POR ENLACE EXTERNO (DOCENTE / ADMIN) */}
+      {tareaEnlaceRevisando && (
+        <div className="fixed inset-0 bg-slate-900/60 flex items-center justify-center z-50 p-4 backdrop-blur-sm">
+          <div className="bg-white rounded-xl shadow-2xl max-w-md w-full overflow-hidden">
+            <div className="px-6 py-4 bg-gradient-to-r from-blue-950 to-indigo-900 text-white flex justify-between items-center">
+              <div className="min-w-0 pr-2">
+                <h3 className="text-base font-bold">Revisar Entregable (Enlace Externo)</h3>
+                <p className="text-xs text-blue-200 truncate">{tareaEnlaceRevisando.titulo_tarea}</p>
+              </div>
+              <button type="button" onClick={() => setTareaEnlaceRevisando(null)} className="text-blue-200 hover:text-white font-bold text-lg">✕</button>
+            </div>
+            <form onSubmit={handleGuardarRevisionEnlace} className="p-6 space-y-4">
+              <a
+                href={tareaEnlaceRevisando.archivo_adjunto_url}
+                target="_blank"
+                rel="noreferrer"
+                className="w-full flex items-center justify-center gap-2 bg-slate-100 hover:bg-slate-200 text-slate-800 border border-slate-300 py-2 rounded-lg text-xs font-bold transition-colors"
+              >
+                🔗 Abrir enlace externo en nueva pestaña ↗
+              </a>
+
+              <div>
+                <label className="block text-xs font-bold text-slate-600 uppercase tracking-wide mb-1.5">Dictamen</label>
+                <div className="grid grid-cols-2 gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setEnlaceEstado('Aprobado')}
+                    className={`py-2 rounded-lg text-xs font-bold border transition-colors ${enlaceEstado === 'Aprobado' ? 'bg-emerald-600 text-white border-emerald-600' : 'bg-slate-50 text-slate-600 border-slate-200 hover:bg-slate-100'}`}
+                  >
+                    ✅ Aprobado
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setEnlaceEstado('Corregir')}
+                    className={`py-2 rounded-lg text-xs font-bold border transition-colors ${enlaceEstado === 'Corregir' ? 'bg-rose-600 text-white border-rose-600' : 'bg-slate-50 text-slate-600 border-slate-200 hover:bg-slate-100'}`}
+                  >
+                    🛠️ Pedir Corrección
+                  </button>
+                </div>
+              </div>
+
+              {enlaceEstado === 'Aprobado' && (
+                <div>
+                  <label className="block text-sm font-semibold text-slate-700 mb-1">Calificación (0 - 100, opcional)</label>
+                  <input
+                    type="number"
+                    min="0"
+                    max="100"
+                    value={enlaceCalif}
+                    onChange={(e) => setEnlaceCalif(e.target.value)}
+                    placeholder="Ej. 95"
+                    className="w-full px-3.5 py-2 border border-slate-300 rounded-lg text-sm focus:ring-2 focus:ring-emerald-500 outline-none"
+                  />
+                </div>
+              )}
+
+              <div>
+                <label className="block text-sm font-semibold text-slate-700 mb-1">Retroalimentación para el residente</label>
+                <textarea
+                  rows="3"
+                  value={enlaceObs}
+                  onChange={(e) => setEnlaceObs(e.target.value)}
+                  placeholder="Escribe tus observaciones..."
+                  className="w-full px-3.5 py-2 border border-slate-300 rounded-lg text-sm focus:ring-2 focus:ring-blue-500 outline-none resize-none"
+                />
+              </div>
+
+              <div className="flex justify-end gap-2 pt-3 border-t border-slate-100">
+                <button
+                  type="button"
+                  onClick={() => setTareaEnlaceRevisando(null)}
+                  className="px-4 py-2 text-sm text-slate-600 font-medium hover:bg-slate-100 rounded-lg"
+                >
+                  Cancelar
+                </button>
+                <button
+                  type="submit"
+                  disabled={guardandoEnlaceRev}
+                  className={`px-5 py-2 text-sm text-white font-semibold rounded-lg shadow-sm disabled:opacity-50 ${enlaceEstado === 'Aprobado' ? 'bg-emerald-600 hover:bg-emerald-700' : 'bg-rose-600 hover:bg-rose-700'}`}
+                >
+                  {guardandoEnlaceRev ? 'Guardando...' : 'Guardar Revisión'}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
       )}
 
       {/* MODAL: SUBIR VERSIÓN CORREGIDA (ESTUDIANTE) */}

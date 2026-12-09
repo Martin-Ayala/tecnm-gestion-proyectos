@@ -6,18 +6,9 @@ import { useToast } from '../context/ToastContext';
 
 pdfjsLib.GlobalWorkerOptions.workerSrc = pdfWorkerUrl;
 
-const obtenerUrlEmbebida = (url) => {
-  if (!url) return '';
-  if (url.includes('drive.google.com') && url.includes('/view')) {
-    return url.replace('/view', '/preview');
-  }
-  return url;
-};
-
 export default function VisorEntregableModal({
   tarea,
   user,
-  proyecto,
   esDocente,
   tabInicial = 'comentarios',
   onClose,
@@ -26,7 +17,7 @@ export default function VisorEntregableModal({
   const toast = useToast();
 
   // Estado del visor PDF
-  const [modoVisor, setModoVisor] = useState('cargando'); // 'cargando' | 'pdfjs' | 'iframe'
+  const [modoVisor, setModoVisor] = useState('cargando'); // 'cargando' | 'pdfjs' | 'error'
   const [pdfDoc, setPdfDoc] = useState(null);
   const [paginaActual, setPaginaActual] = useState(1);
   const [totalPaginas, setTotalPaginas] = useState(1);
@@ -38,12 +29,12 @@ export default function VisorEntregableModal({
   const pageContainerRef = useRef(null);
   const textareaComentarioRef = useRef(null);
 
-  // Selección flotante estilo Google Drive
+  // Selección flotante estilo Google Drive (solo docentes)
   const [botonFlotante, setBotonFlotante] = useState(null); // { top, left, texto, rectangulos }
   const [seleccionActiva, setSeleccionActiva] = useState(null); // { texto, pagina, rectangulos }
 
   // Panel derecho: pestañas, comentarios y calificación
-  const [tabPanel, setTabPanel] = useState(tabInicial);
+  const [tabPanel, setTabPanel] = useState(esDocente ? tabInicial : 'comentarios');
   const [comentarios, setComentarios] = useState([]);
   const [loadingComentarios, setLoadingComentarios] = useState(true);
   const [mostrarResueltos, setMostrarResueltos] = useState(false);
@@ -62,7 +53,7 @@ export default function VisorEntregableModal({
   const [califObs, setCalifObs] = useState(tarea.observaciones_retroalimentacion || '');
   const [guardandoCalif, setGuardandoCalif] = useState(false);
 
-  // 1. Cargar documento PDF con PDF.js (fallback automático a iframe para enlaces externos)
+  // 1. Cargar documento PDF con PDF.js (cleanup seguro sin crash al desmontar)
   useEffect(() => {
     let cancelado = false;
     let loadingTask = null;
@@ -70,14 +61,8 @@ export default function VisorEntregableModal({
 
     const cargarPdf = async () => {
       const url = tarea?.archivo_adjunto_url || '';
-      const esEnlaceExternoConocido =
-        url.includes('drive.google.com') ||
-        url.includes('docs.google.com') ||
-        url.includes('onedrive.live.com') ||
-        url.includes('1drv.ms');
-
-      if (!url || esEnlaceExternoConocido) {
-        setModoVisor('iframe');
+      if (!url) {
+        setModoVisor('error');
         return;
       }
 
@@ -85,7 +70,7 @@ export default function VisorEntregableModal({
         loadingTask = pdfjsLib.getDocument({ url, withCredentials: false });
         const doc = await loadingTask.promise;
         if (cancelado) {
-          doc.destroy();
+          Promise.resolve(doc.destroy()).catch(() => {});
           return;
         }
         loadedDoc = doc;
@@ -95,8 +80,8 @@ export default function VisorEntregableModal({
         setPaginaComentario('1');
         setModoVisor('pdfjs');
       } catch (err) {
-        console.warn('No se pudo abrir con PDF.js, usando visor iframe:', err?.message);
-        if (!cancelado) setModoVisor('iframe');
+        console.warn('Error al cargar el PDF en el visor:', err?.message);
+        if (!cancelado) setModoVisor('error');
       }
     };
 
@@ -104,8 +89,15 @@ export default function VisorEntregableModal({
 
     return () => {
       cancelado = true;
-      if (loadingTask) loadingTask.destroy();
-      if (loadedDoc) loadedDoc.destroy();
+      try {
+        if (loadedDoc) {
+          Promise.resolve(loadedDoc.destroy()).catch(() => {});
+        } else if (loadingTask) {
+          Promise.resolve(loadingTask.destroy()).catch(() => {});
+        }
+      } catch {
+        // Ignorar errores de limpieza al desmontar PDF.js
+      }
     };
   }, [tarea?.archivo_adjunto_url]);
 
@@ -171,7 +163,11 @@ export default function VisorEntregableModal({
 
     return () => {
       cancelado = true;
-      if (renderTask) renderTask.cancel();
+      try {
+        if (renderTask) renderTask.cancel();
+      } catch {
+        // Ignorar cancelación durante desmontaje
+      }
     };
   }, [modoVisor, pdfDoc, paginaActual, escala]);
 
@@ -201,9 +197,9 @@ export default function VisorEntregableModal({
     };
   }, [tarea.id]);
 
-  // Capturar selección de texto sobre el PDF
+  // Capturar selección de texto sobre el PDF (solo docentes / administradores)
   const handleMouseUpTexto = () => {
-    if (modoVisor !== 'pdfjs' || !pageContainerRef.current) return;
+    if (!esDocente || modoVisor !== 'pdfjs' || !pageContainerRef.current) return;
     const selection = window.getSelection();
     const texto = selection?.toString().trim();
 
@@ -248,7 +244,7 @@ export default function VisorEntregableModal({
   };
 
   const iniciarComentarioDesdeSeleccion = () => {
-    if (!botonFlotante) return;
+    if (!esDocente || !botonFlotante) return;
     setSeleccionActiva({
       texto: botonFlotante.texto,
       pagina: paginaActual,
@@ -263,6 +259,7 @@ export default function VisorEntregableModal({
 
   const handleAgregarComentario = async (e) => {
     e.preventDefault();
+    if (!esDocente) return;
     const cuerpo = nuevoComentario.trim();
     if (!cuerpo) return;
 
@@ -300,15 +297,14 @@ export default function VisorEntregableModal({
     setSeleccionActiva(null);
     toast.success('Comentario agregado.');
 
-    // Notificar a la contraparte
-    const destinatarioId = esDocente ? tarea.id_estudiante : proyecto?.investigador_id;
-    if (destinatarioId && destinatarioId !== user.id) {
+    // Notificar al estudiante
+    if (tarea.id_estudiante && tarea.id_estudiante !== user.id) {
       const prefijoPag = paginaNum ? ` (Pág. ${paginaNum})` : '';
       await supabase.from('notificaciones').insert([
         {
-          usuario_id: destinatarioId,
+          usuario_id: tarea.id_estudiante,
           tipo: 'revision',
-          mensaje: `${user.nombre_completo || 'Un usuario'} dejó un comentario en "${tarea.titulo_tarea}"${prefijoPag}: "${cuerpo.slice(0, 120)}"`,
+          mensaje: `${user.nombre_completo || 'El docente'} dejó un comentario en "${tarea.titulo_tarea}"${prefijoPag}: "${cuerpo.slice(0, 120)}"`,
         },
       ]);
     }
@@ -316,6 +312,7 @@ export default function VisorEntregableModal({
   };
 
   const handleToggleResuelto = async (comentario) => {
+    if (!esDocente) return;
     const nuevoResuelto = !comentario.resuelto;
     const { data, error } = await supabase
       .from('comentarios_entregables')
@@ -334,6 +331,7 @@ export default function VisorEntregableModal({
   };
 
   const handleEliminarComentario = async (comentarioId) => {
+    if (!esDocente) return;
     const { data, error } = await supabase
       .from('comentarios_entregables')
       .delete()
@@ -507,7 +505,9 @@ export default function VisorEntregableModal({
                 </div>
 
                 <span className="hidden sm:inline text-[11px] font-medium text-blue-700 bg-blue-50 border border-blue-200 px-2.5 py-0.5 rounded-full">
-                  💡 Selecciona texto en el PDF para dejar un comentario
+                  {esDocente
+                    ? '💡 Selecciona texto en el PDF para dejar un comentario'
+                    : '📄 Haz clic en los comentarios del docente para ubicarlos en el PDF'}
                 </span>
 
                 <div className="flex items-center gap-1">
@@ -535,12 +535,21 @@ export default function VisorEntregableModal({
                 <div className="self-center text-slate-500 text-sm font-medium">
                   Cargando visor de documento...
                 </div>
-              ) : modoVisor === 'iframe' ? (
-                <iframe
-                  src={obtenerUrlEmbebida(tarea.archivo_adjunto_url)}
-                  title={tarea.titulo_tarea}
-                  className="w-full h-full bg-white rounded-lg border border-slate-200 shadow-sm"
-                />
+              ) : modoVisor === 'error' ? (
+                <div className="self-center bg-white border border-slate-200 rounded-xl p-6 text-center max-w-sm shadow-sm space-y-3">
+                  <p className="text-3xl">📄</p>
+                  <p className="text-sm font-semibold text-slate-700">
+                    No se pudo previsualizar este archivo PDF en el visor interno.
+                  </p>
+                  <a
+                    href={tarea.archivo_adjunto_url}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="inline-block bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold px-4 py-2 rounded-lg"
+                  >
+                    Abrir documento en nueva pestaña ↗
+                  </a>
+                </div>
               ) : (
                 <div
                   ref={pageContainerRef}
@@ -581,26 +590,28 @@ export default function VisorEntregableModal({
                     )}
                   </div>
 
-                  {/* Capa de texto seleccionable sobre el PDF */}
-                  <div className="absolute inset-0 overflow-hidden">
-                    {itemsTexto.map((item) => (
-                      <span
-                        key={item.id}
-                        className="absolute whitespace-pre text-transparent selection:bg-blue-500/35 cursor-text leading-none"
-                        style={{
-                          left: `${item.left}px`,
-                          top: `${item.top}px`,
-                          fontSize: `${item.fontSize}px`,
-                          width: item.width ? `${item.width}px` : undefined,
-                        }}
-                      >
-                        {item.str}
-                      </span>
-                    ))}
-                  </div>
+                  {/* Capa de texto seleccionable sobre el PDF (solo interactiva para docentes) */}
+                  {esDocente && (
+                    <div className="absolute inset-0 overflow-hidden">
+                      {itemsTexto.map((item) => (
+                        <span
+                          key={item.id}
+                          className="absolute whitespace-pre text-transparent selection:bg-blue-500/35 cursor-text leading-none"
+                          style={{
+                            left: `${item.left}px`,
+                            top: `${item.top}px`,
+                            fontSize: `${item.fontSize}px`,
+                            width: item.width ? `${item.width}px` : undefined,
+                          }}
+                        >
+                          {item.str}
+                        </span>
+                      ))}
+                    </div>
+                  )}
 
-                  {/* Botón flotante para comentar la selección */}
-                  {botonFlotante && (
+                  {/* Botón flotante para comentar la selección (solo docentes) */}
+                  {esDocente && botonFlotante && (
                     <button
                       type="button"
                       onMouseDown={(e) => e.preventDefault()}
@@ -650,59 +661,83 @@ export default function VisorEntregableModal({
 
             {tabPanel === 'comentarios' ? (
               <div className="flex-1 flex flex-col overflow-hidden">
-                {/* Formulario para agregar comentario */}
-                <form onSubmit={handleAgregarComentario} className="p-4 border-b border-slate-200 bg-slate-50/70 space-y-2.5 flex-shrink-0">
-                  {seleccionActiva && (
-                    <div className="bg-amber-50 border border-amber-200 rounded-lg p-2.5 text-xs flex justify-between items-start gap-2">
-                      <div className="min-w-0">
-                        <span className="text-[10px] font-bold uppercase text-amber-700 block">
-                          Texto seleccionado (Pág. {seleccionActiva.pagina})
-                        </span>
-                        <p className="text-slate-700 italic line-clamp-2 mt-0.5">
-                          "{seleccionActiva.texto}"
-                        </p>
+                {/* Formulario para agregar comentario (SOLO DOCENTE / ADMIN) */}
+                {esDocente ? (
+                  <form onSubmit={handleAgregarComentario} className="p-4 border-b border-slate-200 bg-slate-50/70 space-y-2.5 flex-shrink-0">
+                    {seleccionActiva && (
+                      <div className="bg-amber-50 border border-amber-200 rounded-lg p-2.5 text-xs flex justify-between items-start gap-2">
+                        <div className="min-w-0">
+                          <span className="text-[10px] font-bold uppercase text-amber-700 block">
+                            Texto seleccionado (Pág. {seleccionActiva.pagina})
+                          </span>
+                          <p className="text-slate-700 italic line-clamp-2 mt-0.5">
+                            "{seleccionActiva.texto}"
+                          </p>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => setSeleccionActiva(null)}
+                          className="text-amber-700 hover:text-amber-900 font-bold"
+                          title="Quitar selección"
+                        >
+                          ✕
+                        </button>
                       </div>
+                    )}
+
+                    <div className="flex items-center gap-2">
+                      <label className="text-[11px] font-semibold text-slate-500 whitespace-nowrap">
+                        Página:
+                      </label>
+                      <input
+                        type="number"
+                        min="1"
+                        max={totalPaginas || 999}
+                        value={seleccionActiva ? seleccionActiva.pagina : paginaComentario}
+                        disabled={!!seleccionActiva}
+                        onChange={(e) => setPaginaComentario(e.target.value)}
+                        className="w-16 px-2 py-1 border border-slate-300 rounded text-xs bg-white disabled:bg-slate-100 outline-none focus:ring-1 focus:ring-blue-500"
+                      />
+                      <span className="text-[11px] text-slate-400">
+                        O selecciona texto en el PDF
+                      </span>
+                    </div>
+
+                    <textarea
+                      ref={textareaComentarioRef}
+                      required
+                      rows="2"
+                      value={nuevoComentario}
+                      onChange={(e) => setNuevoComentario(e.target.value)}
+                      placeholder="Escribe una observación o comentario para el residente..."
+                      className="w-full px-3 py-2 border border-slate-300 rounded-lg text-xs text-slate-800 focus:ring-2 focus:ring-blue-500 outline-none resize-none bg-white"
+                    />
+
+                    <div className="flex justify-between items-center">
+                      <label className="flex items-center gap-1.5 text-[11px] text-slate-500 cursor-pointer select-none">
+                        <input
+                          type="checkbox"
+                          checked={mostrarResueltos}
+                          onChange={(e) => setMostrarResueltos(e.target.checked)}
+                          className="rounded text-blue-600"
+                        />
+                        Ver resueltos ({comentarios.length - pendientesCount})
+                      </label>
                       <button
-                        type="button"
-                        onClick={() => setSeleccionActiva(null)}
-                        className="text-amber-700 hover:text-amber-900 font-bold"
-                        title="Quitar selección"
+                        type="submit"
+                        disabled={enviandoComentario}
+                        className="bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold px-3.5 py-1.5 rounded-lg transition-colors disabled:opacity-50"
                       >
-                        ✕
+                        {enviandoComentario ? 'Guardando...' : 'Comentar'}
                       </button>
                     </div>
-                  )}
-
-                  <div className="flex items-center gap-2">
-                    <label className="text-[11px] font-semibold text-slate-500 whitespace-nowrap">
-                      Página:
-                    </label>
-                    <input
-                      type="number"
-                      min="1"
-                      max={totalPaginas || 999}
-                      value={seleccionActiva ? seleccionActiva.pagina : paginaComentario}
-                      disabled={!!seleccionActiva}
-                      onChange={(e) => setPaginaComentario(e.target.value)}
-                      className="w-16 px-2 py-1 border border-slate-300 rounded text-xs bg-white disabled:bg-slate-100 outline-none focus:ring-1 focus:ring-blue-500"
-                    />
-                    <span className="text-[11px] text-slate-400">
-                      {modoVisor === 'pdfjs' ? 'O selecciona texto en el PDF' : 'Opcional'}
+                  </form>
+                ) : (
+                  <div className="px-4 py-3 border-b border-slate-200 bg-blue-50/70 flex justify-between items-center gap-2 flex-shrink-0">
+                    <span className="text-[11px] font-medium text-blue-900">
+                      Observaciones del docente (solo lectura)
                     </span>
-                  </div>
-
-                  <textarea
-                    ref={textareaComentarioRef}
-                    required
-                    rows="2"
-                    value={nuevoComentario}
-                    onChange={(e) => setNuevoComentario(e.target.value)}
-                    placeholder="Escribe una observación o comentario..."
-                    className="w-full px-3 py-2 border border-slate-300 rounded-lg text-xs text-slate-800 focus:ring-2 focus:ring-blue-500 outline-none resize-none bg-white"
-                  />
-
-                  <div className="flex justify-between items-center">
-                    <label className="flex items-center gap-1.5 text-[11px] text-slate-500 cursor-pointer select-none">
+                    <label className="flex items-center gap-1.5 text-[11px] text-slate-600 cursor-pointer select-none whitespace-nowrap">
                       <input
                         type="checkbox"
                         checked={mostrarResueltos}
@@ -711,15 +746,8 @@ export default function VisorEntregableModal({
                       />
                       Ver resueltos ({comentarios.length - pendientesCount})
                     </label>
-                    <button
-                      type="submit"
-                      disabled={enviandoComentario}
-                      className="bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold px-3.5 py-1.5 rounded-lg transition-colors disabled:opacity-50"
-                    >
-                      {enviandoComentario ? 'Guardando...' : 'Comentar'}
-                    </button>
                   </div>
-                </form>
+                )}
 
                 {/* Lista de comentarios */}
                 <div className="flex-1 overflow-y-auto p-4 space-y-3">
@@ -732,7 +760,6 @@ export default function VisorEntregableModal({
                     </div>
                   ) : (
                     comentariosVisibles.map((c) => {
-                      const puedeGestionar = esDocente || c.autor_id === user?.id;
                       const esActivo = comentarioActivoId === c.id;
                       return (
                         <div
@@ -754,17 +781,11 @@ export default function VisorEntregableModal({
                           <div className="flex justify-between items-start gap-2 mb-1">
                             <div className="flex items-center gap-1.5 flex-wrap">
                               <span className="font-bold text-slate-800">
-                                {c.autor?.nombre_completo || 'Usuario'}
+                                {c.autor?.nombre_completo || 'Docente'}
                               </span>
                               {c.autor?.rol && (
-                                <span
-                                  className={`text-[9px] font-bold uppercase px-1.5 py-0.5 rounded ${
-                                    c.autor.rol === 'Estudiante'
-                                      ? 'bg-blue-100 text-blue-700'
-                                      : 'bg-purple-100 text-purple-700'
-                                  }`}
-                                >
-                                  {c.autor.rol === 'Estudiante' ? 'Residente' : c.autor.rol}
+                                <span className="text-[9px] font-bold uppercase px-1.5 py-0.5 rounded bg-purple-100 text-purple-700">
+                                  {c.autor.rol}
                                 </span>
                               )}
                             </div>
@@ -796,7 +817,7 @@ export default function VisorEntregableModal({
                                   })
                                 : ''}
                             </span>
-                            {puedeGestionar && (
+                            {esDocente && (
                               <div className="flex items-center gap-2">
                                 <button
                                   type="button"
